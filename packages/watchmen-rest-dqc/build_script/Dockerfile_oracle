@@ -1,4 +1,4 @@
-FROM python:3.12.13-slim-trixie
+FROM python:3.12.16-slim-trixie
 
 WORKDIR    /opt/oracle
 RUN        apt-get update && apt-get install -y wget unzip build-essential libaio1t64 \
