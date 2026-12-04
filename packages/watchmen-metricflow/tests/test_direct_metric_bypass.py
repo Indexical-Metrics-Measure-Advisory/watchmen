@@ -36,7 +36,7 @@ from watchmen_metricflow.service import direct_metric_query_service as svc
 from watchmen_metricflow import settings as mf_settings_module
 from watchmen_model.system import DataSourceType
 from watchmen_model.admin import (
-    PhysicalTableMapping, VirtualObject, VirtualObjectAttribute, VirtualOntology)
+    PhysicalTableMapping, TopicType, VirtualObject, VirtualObjectAttribute, VirtualOntology)
 
 
 # --------------------------------------------------------------------------- #
@@ -85,9 +85,10 @@ def _ratio_metric(name='avg_order', numerator='order_total', denominator='order_
             denominator=MeasureReference(name=denominator)))
 
 
-def _mysql_resolver(key='ds:1', table_ref='orders', data_source_id='ds-1'):
+def _mysql_resolver(key='ds:1', table_ref='orders', data_source_id='ds-1', aggregate_topic=False):
     def resolver(model):
-        return svc.DirectModelSource(key=key, table_ref=table_ref, data_source_id=data_source_id)
+        return svc.DirectModelSource(
+            key=key, table_ref=table_ref, data_source_id=data_source_id, aggregate_topic=aggregate_topic)
     return resolver
 
 
@@ -99,7 +100,7 @@ def _db_direct_resolver(key='node:localhost:3306:analytics', table_ref='raw:orde
 
 def _fake_execute(rows_by_label):
     def execute(ontology, request):
-        label = request.includeDerived[0]
+        label = request.includeDerived[0] if request.includeDerived else request.fields[-1]
         return [dict(row) for row in rows_by_label.get(label, [])]
     return execute
 
@@ -681,6 +682,180 @@ class TestLeafTranslation(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 400)
         with self.assertRaises(HTTPException):
             svc.parse_where_filters('region = 1')
+
+
+# --------------------------------------------------------------------------- #
+# Aggregate-topic adaptive value probes
+# --------------------------------------------------------------------------- #
+
+class TestAggregateTopicValueProbe(unittest.TestCase):
+    def _run_adaptive(self, probe_rows, aggregate_rows, req, metric=None, model=None):
+        metric = metric or _simple_metric()
+        model = model or _make_semantic_model()
+        captured = []
+
+        def execute(ontology, request):
+            captured.append(request)
+            rows = aggregate_rows if request.includeDerived else probe_rows
+            return [dict(row) for row in rows]
+
+        context = svc.resolve_direct_context(
+            metric, [metric], [model], _mysql_resolver(aggregate_topic=True))
+        self.assertIsNotNone(context)
+        response = svc.DirectMetricQueryRunner(context, execute_leaf=execute).run(req)
+        return response, captured
+
+    def test_production_resolver_marks_aggregate_topic(self):
+        model = _make_semantic_model()
+        topic = SimpleNamespace(
+            dataSourceId='ds-1', name='Orders', type=TopicType.AGGREGATE)
+        data_source = SimpleNamespace(dataSourceType=DataSourceType.MYSQL)
+        with mock.patch.object(svc, 'get_topic_service') as get_ts, \
+                mock.patch.object(svc, 'get_data_source_service') as get_ds:
+            topic_service = mock.MagicMock()
+            topic_service.find_by_id.return_value = topic
+            ds_service = mock.MagicMock()
+            ds_service.find_by_id.return_value = data_source
+            get_ts.return_value = topic_service
+            get_ds.return_value = ds_service
+            source = svc._production_binding_resolver(mock.MagicMock())(model)
+        self.assertTrue(source.aggregate_topic)
+
+    def test_probe_sql_selects_value_without_aggregation_or_group_by(self):
+        model = _make_semantic_model()
+        measure = model.get_measure_by_name('order_total')
+        req = MetricQueryRequest(metric='total_sales', group_by=['region'])
+        specs = svc._parse_group_specs(req, _simple_metric(), False)
+        probe = svc._build_leaf_value_probe(specs, req, model, measure, 'orders', [], [])
+        self.assertIsNotNone(probe)
+        ontology, request, _ = probe
+        compiled = OntologySqlCompiler().compile(ontology, request, dialect_name='mysql')
+        sql = str(compiled.statement.compile(
+            dialect=mysql.dialect(), compile_kwargs={'literal_binds': True}))
+        self.assertEqual(request.fields, ['region', 'order_total'])
+        self.assertEqual(request.includeDerived, [])
+        self.assertEqual(request.groupBy, [])
+        self.assertIn('amount', sql)
+        self.assertNotIn('SUM(', sql.upper())
+        self.assertNotIn('GROUP BY', sql.upper())
+
+    def test_topic_factor_names_compile_to_lowercase_physical_columns(self):
+        measure = Measure(name='metricValue_sum', agg='sum', expr='metricValue')
+        model = SemanticModel(
+            name='sm_mat', description='test model', node_relation=_node_relation(),
+            entities=[], measures=[measure],
+            dimensions=[
+                Dimension(name='regionCode', type='categorical', expr='regionCode'),
+                Dimension(name='statDate', type='time', expr='statDate'),
+            ],
+            defaults=SemanticModelDefaults(agg_time_dimension='statDate'),
+            topicId='topic-1', sourceType='topic')
+        metric = _simple_metric(name='total_claim_cases', measure='metricValue_sum')
+        req = MetricQueryRequest(
+            metric='total_claim_cases', group_by=['regionCode'],
+            start_time=datetime(2026, 11, 1), end_time=datetime(2026, 11, 25))
+        specs = svc._parse_group_specs(req, metric, False)
+
+        probe = svc._build_leaf_value_probe(
+            specs, req, model, measure, 'datamart.mat_total_claim_cases', [], [], topic_source=True)
+        self.assertIsNotNone(probe)
+        probe_sql = str(OntologySqlCompiler().compile(
+            probe[0], probe[1], dialect_name='postgresql').statement.compile(
+                dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True}))
+        self.assertIn('base.metricvalue', probe_sql)
+        self.assertIn('base.regioncode', probe_sql)
+        self.assertIn('base.statdate', probe_sql)
+        self.assertNotIn('base."metricValue"', probe_sql)
+
+        aggregate = svc._build_leaf_query(
+            specs, req, model, measure, 'datamart.mat_total_claim_cases', [], [], topic_source=True)
+        aggregate_sql = str(OntologySqlCompiler().compile(
+            aggregate[0], aggregate[1], dialect_name='postgresql').statement.compile(
+                dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True}))
+        self.assertIn('sum(base.metricvalue)', aggregate_sql.lower())
+        self.assertNotIn('base."metricValue"', aggregate_sql)
+
+    def test_single_row_without_group_returns_value_with_one_query(self):
+        response, requests = self._run_adaptive(
+            [{'order_total': 120}], [],
+            MetricQueryRequest(metric='total_sales'))
+        self.assertEqual(response.data, ((120,),))
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(requests[0].includeDerived, [])
+
+    def test_multiple_rows_without_group_fall_back_to_aggregation(self):
+        response, requests = self._run_adaptive(
+            [{'order_total': 100}, {'order_total': 50}], [{'order_total': 150}],
+            MetricQueryRequest(metric='total_sales'))
+        self.assertEqual(response.data, ((150,),))
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(requests[0].includeDerived, [])
+        self.assertEqual(requests[1].includeDerived, ['order_total'])
+
+    def test_unique_group_rows_return_direct_values(self):
+        response, requests = self._run_adaptive(
+            [{'region': 'a', 'order_total': 100}, {'region': 'b', 'order_total': 50}], [],
+            MetricQueryRequest(metric='total_sales', group_by=['region'], order=['region']))
+        self.assertEqual(response.data, (('a', 100), ('b', 50)))
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(requests[0].groupBy, [])
+
+    def test_duplicate_group_rows_fall_back_for_whole_leaf(self):
+        response, requests = self._run_adaptive(
+            [{'region': 'a', 'order_total': 100}, {'region': 'a', 'order_total': 50}],
+            [{'region': 'a', 'order_total': 150}],
+            MetricQueryRequest(metric='total_sales', group_by=['region']))
+        self.assertEqual(response.data, (('a', 150),))
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(requests[1].groupBy[0].field, 'region')
+
+    def test_request_limit_does_not_hide_multiple_rows(self):
+        response, requests = self._run_adaptive(
+            [{'order_total': 100}, {'order_total': 50}], [{'order_total': 150}],
+            MetricQueryRequest(metric='total_sales', limit=1))
+        self.assertEqual(response.data, ((150,),))
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(requests[0].limit, svc._LEAF_ROW_LIMIT)
+        self.assertEqual(requests[1].limit, 1)
+
+    def test_empty_probe_falls_back_to_existing_empty_set_semantics(self):
+        response, requests = self._run_adaptive(
+            [], [{'order_total': None}], MetricQueryRequest(metric='total_sales'))
+        self.assertEqual(response.data, ((None,),))
+        self.assertEqual(len(requests), 2)
+
+    def test_probe_at_row_cap_falls_back(self):
+        rows = [{'region': str(index), 'order_total': index} for index in range(svc._LEAF_ROW_LIMIT)]
+        specs = [svc._GroupSpec('region', 'region', None, False)]
+        self.assertIn('row cap', svc._probe_fallback_reason(rows, specs))
+
+    def test_raw_string_time_is_rendered_at_requested_granularity(self):
+        response, requests = self._run_adaptive(
+            [{'metric_time': '2024-01-01', 'order_total': 100}], [],
+            MetricQueryRequest(metric='total_sales', group_by=['metric_time__month']))
+        self.assertEqual(response.data, (('2024-01', 100),))
+        self.assertEqual(len(requests), 1)
+
+    def test_raw_string_days_in_one_month_fall_back_to_aggregation(self):
+        response, requests = self._run_adaptive(
+            [
+                {'metric_time': '2024-01-01', 'order_total': 100},
+                {'metric_time': '2024-01-15', 'order_total': 50},
+            ],
+            [{'metric_time': '2024-01', 'order_total': 150}],
+            MetricQueryRequest(metric='total_sales', group_by=['metric_time__month']))
+        self.assertEqual(response.data, (('2024-01', 150),))
+        self.assertEqual(len(requests), 2)
+
+    def test_count_star_skips_probe(self):
+        measure = Measure(name='rows', agg='count', expr='*')
+        model = _make_semantic_model(measures=[measure])
+        metric = _simple_metric(name='row_count', measure='rows')
+        response, requests = self._run_adaptive(
+            [], [{'rows': 2}], MetricQueryRequest(metric='row_count'), metric, model)
+        self.assertEqual(response.data, ((2,),))
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(requests[0].includeDerived, ['rows'])
 
 
 # --------------------------------------------------------------------------- #

@@ -53,7 +53,7 @@ class QueryTopicDataPage(DataPage):
 async def get_topic_list(
         principal_service: PrincipalService = Depends(get_console_principal)
 ) -> List[TopicWithClassification]:
-    """Get all topics with dm/datamart classification"""
+    """Get topics available to semantic model data sources"""
     topic_service = get_topic_service(principal_service)
     
     def action() -> List[TopicWithClassification]:
@@ -68,9 +68,10 @@ async def get_topic_list(
         # Apply classification to each topic
         classified_topics = []
         for topic in topics:
-            ## if name start with dm or datamart, or topic type is meta
-            if (topic.name and (topic.name.lower().startswith('dm') or 'dm_' in topic.name.lower() or 'datamart_' in topic.name.lower())) \
-                    or topic.type == TopicType.META:
+            name = (topic.name or '').lower()
+            ## if name start with dm, datamart, aggr or mat_, or topic type is meta
+            if name.startswith(('dm', 'aggr', 'mat_')) or 'dm_' in name or 'datamart_' in name \
+                    or 'aggr_' in name or topic.type == TopicType.META:
                 # classification = classify_topic(topic)
                 classified_topics.append(TopicWithClassification(
                 topic=topic,

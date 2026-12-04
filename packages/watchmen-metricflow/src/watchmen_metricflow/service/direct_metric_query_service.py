@@ -6,11 +6,12 @@ SQLAlchemy engine instead of dbt. PostgreSQL data sources can take the same
 bypass: DIRECT_METRIC_BYPASS_TYPES lists the served data source types
 (default 'mysql', e.g. 'mysql,postgresql' enables pgsql).
 
-Any metric is recursively decomposed into leaf measure aggregation queries
-(one leaf = one measure aggregated by the request group-by, compiled to SQL);
-ratio / derived / cumulative semantics are combined in Python, aligning rows
-on group-by key tuples. Data sources outside DIRECT_METRIC_BYPASS_TYPES are
-not handled here: the public entry returns None and the caller falls through
+Any metric is recursively decomposed into leaf measure queries. Leaves are
+normally aggregated by the request group-by; aggregate topics first probe the
+materialized value and use that SQL only when a request group contains multiple
+rows. Ratio / derived / cumulative semantics are combined in Python, aligning
+rows on group-by key tuples. Data sources outside DIRECT_METRIC_BYPASS_TYPES
+are not handled here: the public entry returns None and the caller falls through
 to the dbt path.
 """
 
@@ -28,7 +29,7 @@ from starlette.concurrency import run_in_threadpool
 
 from watchmen_auth import PrincipalService
 from watchmen_model.admin import (
-	DerivedAttribute, PhysicalTableMapping, VirtualObject, VirtualObjectAttribute, VirtualOntology)
+	DerivedAttribute, PhysicalTableMapping, TopicType, VirtualObject, VirtualObjectAttribute, VirtualOntology)
 from watchmen_model.system import DataSource, DataSourceParam, DataSourceType
 from watchmen_rest.util import raise_400
 
@@ -94,7 +95,7 @@ class DirectModelSource:
 
 	def __init__(
 			self, key: str, table_ref: str, data_source_id: Optional[str] = None,
-			node_relation: Optional[NodeRelation] = None) -> None:
+			node_relation: Optional[NodeRelation] = None, aggregate_topic: bool = False) -> None:
 		# connection identity; all models in one query must share the same key
 		self.key = key
 		# PhysicalTableMapping.topicName; raw:-prefixed for DB_DIRECT relations;
@@ -102,6 +103,7 @@ class DirectModelSource:
 		self.table_ref = table_ref
 		self.data_source_id = data_source_id
 		self.node_relation = node_relation
+		self.aggregate_topic = aggregate_topic
 
 
 class DirectQueryContext:
@@ -333,7 +335,8 @@ def _production_binding_resolver(
 			return DirectModelSource(
 				key=f'datasource:{topic.dataSourceId}',
 				table_ref=table_name,
-				data_source_id=topic.dataSourceId)
+				data_source_id=topic.dataSourceId,
+				aggregate_topic=getattr(topic, 'type', None) == TopicType.AGGREGATE)
 		if source_type == SemanticModelSourceType.DB_DIRECT.value:
 			node_relation = model.node_relation
 			if isinstance(node_relation, dict):
@@ -749,9 +752,8 @@ def _build_filters(
 	return filters
 
 
-# upper bound of rows a single leaf aggregation may return; a leaf hitting this
-# cap means the group-by cardinality exceeds it and the result is silently
-# incomplete, which is logged as a warning in _RunState.run_leaf
+# upper bound of rows a leaf query may return; aggregate leaves log incomplete
+# results at this cap, while aggregate-topic probes fall back to aggregation
 _LEAF_ROW_LIMIT = 10000
 
 # max worker threads for concurrent evaluation of independent metric subtrees
@@ -759,12 +761,16 @@ _LEAF_ROW_LIMIT = 10000
 _LEAF_PARALLELISM = 4
 
 
+def _topic_physical_field(field_name: str) -> str:
+	return field_name.strip().replace('.', '_').lower()
+
+
 def _build_leaf_query(
 		specs: List[_GroupSpec], req: MetricQueryRequest, model: SemanticModel,
 		measure: Measure, table_ref: str, filter_strings: List[str],
 		time_shift: List[Tuple[int, str]],
 		order_by: Optional[List[OntologyOrderBy]] = None,
-		limit: Optional[int] = None
+		limit: Optional[int] = None, topic_source: bool = False
 ) -> Tuple[VirtualOntology, OntologyQueryRequest, str]:
 	"""Build the synthetic ontology + query request for one leaf measure aggregation."""
 	leaf_label = measure.name
@@ -777,6 +783,8 @@ def _build_leaf_query(
 		else:
 			attributes[spec.attr_name] = _resolve_dimension_expr(model, spec.attr_name)
 	filters = _build_filters(model, measure, attributes, req, filter_strings, time_shift)
+	if topic_source:
+		attributes = {name: _topic_physical_field(expr) for name, expr in attributes.items()}
 
 	agg_value = measure.agg.value if isinstance(measure.agg, AggregationType) else measure.agg
 	aggregate = _AGGREGATE_MAP.get(agg_value)
@@ -785,6 +793,8 @@ def _build_leaf_query(
 	target_field = measure.expr
 	if aggregate == 'count' and (target_field is None or target_field.strip() in ('', '*', '1')):
 		target_field = None
+	if target_field and topic_source:
+		target_field = _topic_physical_field(target_field)
 
 	fields = set(attributes.values())
 	if target_field:
@@ -811,6 +821,56 @@ def _build_leaf_query(
 		orderBy=order_by or [],
 		# OntologyQueryRequest caps limit at _LEAF_ROW_LIMIT; clamp the request limit into range
 		limit=max(1, min(limit, _LEAF_ROW_LIMIT)) if limit is not None else _LEAF_ROW_LIMIT)
+	return ontology, request, leaf_label
+
+
+def _build_leaf_value_probe(
+		specs: List[_GroupSpec], req: MetricQueryRequest, model: SemanticModel,
+		measure: Measure, table_ref: str, filter_strings: List[str],
+		time_shift: List[Tuple[int, str]], topic_source: bool = False
+) -> Optional[Tuple[VirtualOntology, OntologyQueryRequest, str]]:
+	"""Build a bounded, non-aggregating probe for an aggregate-topic measure."""
+	leaf_label = measure.name
+	target_field = (measure.expr or '').strip()
+	if topic_source:
+		target_field = _topic_physical_field(target_field)
+	if target_field in ('', '*', '1'):
+		return None
+	attributes: Dict[str, str] = {}
+	for spec in specs:
+		if spec.is_time:
+			attributes[spec.attr_name] = _resolve_time_expr(model, measure) \
+				if spec.attr_name == 'metric_time' \
+				else _resolve_named_time_expr(model, spec.attr_name)
+		else:
+			attributes[spec.attr_name] = _resolve_dimension_expr(model, spec.attr_name)
+	if leaf_label in attributes:
+		return None
+	filters = _build_filters(model, measure, attributes, req, filter_strings, time_shift)
+	if topic_source:
+		attributes = {name: _topic_physical_field(expr) for name, expr in attributes.items()}
+	mapping = PhysicalTableMapping(
+		topicName=table_ref, alias='base', kind='primary',
+		fields=sorted({*attributes.values(), target_field}))
+	virtual_object = VirtualObject(
+		id='metric_leaf', name='metric_leaf',
+		physicalTables=[mapping],
+		attributes=[
+			*[VirtualObjectAttribute(name=name, sourceTable='base', sourceField=expr)
+			  for name, expr in attributes.items()],
+			VirtualObjectAttribute(name=leaf_label, sourceTable='base', sourceField=target_field)],
+		derivedAttributes=[])
+	ontology = VirtualOntology(
+		ontologyId='metric_leaf_ontology', name='metric_leaf',
+		virtualObjects=[virtual_object], virtualLinks=[])
+	request = OntologyQueryRequest(
+		virtualObjectId='metric_leaf',
+		filters=filters,
+		fields=[*[spec.attr_name for spec in specs], leaf_label],
+		groupBy=[],
+		includeDerived=[],
+		orderBy=[],
+		limit=_LEAF_ROW_LIMIT)
 	return ontology, request, leaf_label
 
 
@@ -843,11 +903,17 @@ def _normalize_value(value: Any) -> Any:
 
 
 def _to_time_key(value: Any, spec: _GroupSpec) -> Any:
-	"""Render a driver-native date/datetime group-by value into the truncated
-	string form (postgresql date_trunc returns timestamps where the mysql
-	dialect renders strings), keeping key alignment dialect-neutral."""
-	if spec.is_time and isinstance(value, date):
+	"""Render SQL-truncated or raw probe time values into one dialect-neutral key."""
+	if not spec.is_time:
+		return value
+	if isinstance(value, date):
 		return _format_time_key(value, spec.granularity)
+	if isinstance(value, str):
+		try:
+			parsed = datetime.fromisoformat(value)
+		except ValueError:
+			return value
+		return _format_time_key(parsed, spec.granularity)
 	return value
 
 
@@ -864,6 +930,21 @@ def _rows_to_series(rows: List[Dict[str, Any]], specs: List[_GroupSpec], leaf_la
 		if key not in display:
 			display[key] = raw_key
 	return _Series(values, display, time_index, time_granularity, fill)
+
+
+def _probe_fallback_reason(rows: List[Dict[str, Any]], specs: List[_GroupSpec]) -> Optional[str]:
+	if not rows:
+		return 'empty probe result'
+	if len(rows) >= _LEAF_ROW_LIMIT:
+		return f'probe reached row cap [{_LEAF_ROW_LIMIT}]'
+	seen = set()
+	for row in rows:
+		raw_key = tuple(_to_time_key(row.get(spec.attr_name), spec) for spec in specs)
+		key = tuple(_normalize_value(item) for item in raw_key)
+		if key in seen:
+			return 'duplicate request group-by key'
+		seen.add(key)
+	return None
 
 
 def _matches_measure_filter(actual: Any, operator: str, expected: Any) -> bool:
@@ -902,15 +983,18 @@ class _RunState:
 
 	def __init__(
 			self, context: DirectQueryContext, specs: List[_GroupSpec], req: MetricQueryRequest,
-			execute: Callable[[VirtualOntology, OntologyQueryRequest], List[Dict[str, Any]]]) -> None:
+			execute: Callable[..., List[Dict[str, Any]]],
+			mask_probe: Optional[Callable[
+				[VirtualOntology, List[Dict[str, Any]]], List[Dict[str, Any]]]] = None) -> None:
 		self.context = context
 		self.specs = specs
 		self.req = req
 		self.execute = execute
+		self.mask_probe = mask_probe or (lambda ontology, rows: rows)
 		self.excluded_keys = set()
 		# order/limit pushdown for single-leaf (simple metric) queries; consumed
 		# by the first run_leaf call. Set by DirectMetricQueryRunner.run only when
-		# the whole query provably consists of one leaf aggregation.
+		# the whole query provably consists of one leaf query.
 		self.pushdown: Optional[Tuple[List[OntologyOrderBy], Optional[int]]] = None
 
 	def run_leaf(
@@ -919,10 +1003,30 @@ class _RunState:
 		source = self.context.model_sources[model.name]
 		order_by, limit = self.pushdown if self.pushdown is not None else (None, None)
 		self.pushdown = None
-		ontology, request, leaf_label = _build_leaf_query(
+		leaf_label = measure.name
+		raw_rows: Optional[List[Dict[str, Any]]] = None
+		topic_source = source.data_source_id is not None
+		probe = _build_leaf_value_probe(
 			self.specs, self.req, model, measure, source.table_ref, filter_strings, time_shift,
-			order_by=order_by, limit=limit)
-		raw_rows = self.execute(ontology, request)
+			topic_source=topic_source
+		) if source.aggregate_topic else None
+		if probe is not None:
+			probe_ontology, probe_request, probe_label = probe
+			probe_rows = self.execute(probe_ontology, probe_request, False)
+			fallback_reason = _probe_fallback_reason(probe_rows, self.specs)
+			if fallback_reason is None:
+				leaf_label = probe_label
+				raw_rows = self.mask_probe(probe_ontology, probe_rows)
+				logger.debug(f'Aggregate-topic probe serves measure [{measure.name}] without aggregation.')
+			else:
+				logger.debug(
+					f'Aggregate-topic probe of measure [{measure.name}] falls back to aggregation: '
+					f'{fallback_reason}.')
+		if raw_rows is None:
+			ontology, request, leaf_label = _build_leaf_query(
+				self.specs, self.req, model, measure, source.table_ref, filter_strings, time_shift,
+				order_by=order_by, limit=limit, topic_source=topic_source)
+			raw_rows = self.execute(ontology, request)
 		rows = _filter_measure_rows(raw_rows, measure, filter_strings)
 		series = _rows_to_series(rows, self.specs, leaf_label, fill)
 		if rows is not raw_rows:
@@ -1494,7 +1598,7 @@ class DirectMetricQueryRunner:
 			          f'metric [{metric.name}].')
 		force_time = _tree_needs_time(metric.name, self.context.metrics_by_name, set())
 		specs = _parse_group_specs(req, metric, force_time, list(self.context.measure_models.values()))
-		state = _RunState(self.context, specs, req, self.execute)
+		state = _RunState(self.context, specs, req, self.execute, self._mask_probe_rows)
 		state.pushdown = self._prepare_single_leaf_pushdown(metric, specs, req)
 		# req.where must seed filter_strings here: downstream _build_filters reads
 		# time range from state.req but takes DSL conditions only via filter_strings
@@ -1527,7 +1631,9 @@ class DirectMetricQueryRunner:
 			return None
 		return order_by, req.limit
 
-	def execute(self, ontology: VirtualOntology, request: OntologyQueryRequest) -> List[Dict[str, Any]]:
+	def execute(
+			self, ontology: VirtualOntology, request: OntologyQueryRequest,
+			mask: bool = True) -> List[Dict[str, Any]]:
 		if self._execute_leaf is not None:
 			return self._execute_leaf(ontology, request)
 		engine = self._resolve_engine()
@@ -1538,7 +1644,11 @@ class DirectMetricQueryRunner:
 		             f'on dialect [{engine.dialect.name}]: {compiled.statement}')
 		with engine.connect() as conn:
 			rows = [dict(row._mapping) for row in conn.execute(compiled.statement).fetchall()]
-		return self._mask_rows(ontology, compiled.virtual_object, rows)
+		return self._mask_rows(ontology, compiled.virtual_object, rows) if mask else rows
+
+	def _mask_probe_rows(
+			self, ontology: VirtualOntology, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+		return self._mask_rows(ontology, ontology.virtualObjects[0], rows)
 
 	def _mask_rows(
 			self, ontology: VirtualOntology, virtual_object: VirtualObject,
