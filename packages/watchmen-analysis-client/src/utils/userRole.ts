@@ -1,4 +1,5 @@
 import { User } from '@/services/authService';
+import { isAuthPage } from '@/utils/authNavigation';
 
 /**
  * Console users (backend role `console`) work in a restricted mode: they only
@@ -21,7 +22,8 @@ export const isAdmin = (user: Pick<User, 'role'> | null | undefined): boolean =>
 const CONSOLE_ALLOWED_PATHS = ['/', '/metrics/bi-analysis', '/metrics/tree', '/metrics/lineage', '/metrics/management', '/metrics/alert-configuration'];
 
 export const isConsoleAllowedPath = (pathname: string): boolean => {
-  if (pathname === '/login' || pathname.startsWith('/share/analysis/')) {
+  // the pages of the sign-in flow (login and the SSO callbacks) must stay reachable while the user is still being loaded
+  if (isAuthPage(pathname) || pathname.startsWith('/share/analysis/')) {
     return true;
   }
   return CONSOLE_ALLOWED_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));

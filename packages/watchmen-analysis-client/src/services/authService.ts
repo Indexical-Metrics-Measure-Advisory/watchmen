@@ -1,4 +1,5 @@
 import { API_BASE_URL, WATCHMEN_API_BASE_URL } from '@/utils/apiConfig';
+import type { OidcExchangeRequest, Saml2ExchangeRequest } from '@/utils/ssoCallback';
 
 // Types based on the backend models
 export enum SSOTypes {
@@ -31,6 +32,19 @@ export interface User {
 export interface LoginCredentials {
   username: string;
   password: string;
+}
+
+/** Token issued for a SAML2 / OIDC sign-in; carries the name the identity provider reported as well. */
+export interface SsoToken extends Token {
+  accountName?: string | null;
+}
+
+/** The token was accepted, but the account it belongs to could not be loaded. Not a usable session. */
+export class AccountUnavailableError extends Error {
+  constructor() {
+    super('The account of the signed-in user could not be loaded.');
+    this.name = 'AccountUnavailableError';
+  }
 }
 
 
@@ -150,10 +164,46 @@ class AuthService {
   }
 
   /**
-   * Handle SSO redirect for SAML2 or OIDC
+   * Leave for the identity provider. `replace` keeps the login page out of the history,
+   * so coming back from the provider does not trigger the redirect a second time.
    */
   async handleSSORedirect(url: string): Promise<void> {
-    window.location.href = url;
+    window.location.replace(url);
+  }
+
+  /**
+   * Exchange the SAML2 response delivered to the callback page for a token
+   * Corresponds to: POST /token/exchange-saml
+   */
+  async exchangeSaml2Token(request: Saml2ExchangeRequest): Promise<SsoToken> {
+    return this.exchangeSsoToken('/token/exchange-saml', request);
+  }
+
+  /**
+   * Exchange the authorization code delivered to the callback page for a token
+   * Corresponds to: POST /token/exchange-oidc
+   */
+  async exchangeOidcToken(request: OidcExchangeRequest): Promise<SsoToken> {
+    return this.exchangeSsoToken('/token/exchange-oidc', request);
+  }
+
+  // plain fetch on purpose: a rejected exchange answers 401, and the shared response helper
+  // (checkResponse) turns any 401 into a forced logout, which would restart the SSO redirect
+  private async exchangeSsoToken(path: string, request: object): Promise<SsoToken> {
+    const response = await fetch(`${this.baseUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(request),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.detail || `Sign-in failed (${response.status})`);
+    }
+
+    return await response.json();
   }
 
   /**

@@ -16,6 +16,7 @@ import AppLayout from "@/components/layout/AppLayout";
 // keep the landing page, login and 404 eager so first paint and auth redirects stay fast
 import BIAnalysisPage from './pages/BIAnalysis';
 import Login from "./pages/Login";
+import SsoCallback from "./pages/SsoCallback";
 import NotFound from "./pages/NotFound";
 
 const BusinessChallenges = lazy(() => import("./pages/BusinessChallenges"));
@@ -96,6 +97,9 @@ const App = () => (
                   <Routes>
                 {/* full-bleed routes without the app chrome */}
                 <Route path="/login" element={<Login />} />
+                {/* landing pages of a SAML2 / OIDC sign-in; eager like /login because the identity provider drops the browser here */}
+                <Route path="/saml/callback" element={<SsoCallback provider="saml2" />} />
+                <Route path="/oidc/callback" element={<SsoCallback provider="oidc" />} />
                 <Route path="/share/analysis/:id" element={
                   <Suspense fallback={<RouteGuardSpinner />}>
                     <SharedAnalysisPage />

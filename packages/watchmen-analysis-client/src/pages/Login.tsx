@@ -1,28 +1,48 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { AlertTriangle, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import AuthShell from '@/components/auth/AuthShell';
+import AuthStatus from '@/components/auth/AuthStatus';
 import { useAuth } from '@/contexts/AuthContext';
-import { SSOTypes, LoginCredentials } from '@/services/authService';
-import { toast } from '@/hooks/use-toast';
+import { AccountUnavailableError, LoginCredentials, SSOTypes } from '@/services/authService';
+import { useToast } from '@/hooks/use-toast';
+import { takeReturnPath } from '@/utils/authNavigation';
 
-const loginSchema = z.object({
-  username: z.string().min(1, 'Username is required'),
-  password: z.string().min(1, 'Password is required'),
-});
-
-type LoginFormData = z.infer<typeof loginSchema>;
+type LoginFormData = {
+  username: string;
+  password: string;
+};
 
 const Login: React.FC = () => {
   const { login, loginConfig, loadLoginConfiguration, handleSSOLogin, isLoading: authLoading } = useAuth();
-  const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
+  const { toast } = useToast();
+  const { t, i18n } = useTranslation('auth');
+  const language = i18n.resolvedLanguage ?? i18n.language;
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [ssoUnavailable, setSsoUnavailable] = useState(false);
+  // the redirect leaves the page, start it once even if the effect runs again in the meantime
+  const ssoRedirectStarted = useRef(false);
+
+  // validation messages follow the selected language: `t` keeps its identity across a language switch,
+  // so the messages are resolved through a translator bound to that language
+  const tAuth = useMemo(() => i18n.getFixedT(language, 'auth'), [i18n, language]);
+  const loginSchema = useMemo(
+    () =>
+      z.object({
+        username: z.string().trim().min(1, tAuth('usernameRequired')),
+        password: z.string().min(1, tAuth('passwordRequired')),
+      }),
+    [tAuth],
+  );
 
   const {
     register,
@@ -32,154 +52,125 @@ const Login: React.FC = () => {
     resolver: zodResolver(loginSchema),
   });
 
+  // single sign-on replaces the form: go straight to the identity provider
   useEffect(() => {
-    // Load login configuration when component mounts
-    if (!loginConfig) {
-      loadLoginConfiguration();
+    if (authLoading || !loginConfig || loginConfig.method === SSOTypes.DOLL || ssoRedirectStarted.current) {
+      return;
     }
-  }, [loginConfig, loadLoginConfiguration]);
+    if (!loginConfig.url) {
+      setSsoUnavailable(true);
+      return;
+    }
+    ssoRedirectStarted.current = true;
+    void handleSSOLogin(loginConfig.url);
+  }, [authLoading, loginConfig, handleSSOLogin]);
 
   const onSubmit = async (data: LoginFormData) => {
-    setIsLoading(true);
+    setIsSubmitting(true);
     try {
       await login(data as LoginCredentials);
       toast({
-        title: "Login successful",
-        description: "Welcome back!",
+        title: t('signedIn'),
+        description: t('signedInDescription'),
       });
-      navigate('/');
-    } catch (error: any) {
+      // back to the page the visitor was sent away from, if any
+      navigate(takeReturnPath(), { replace: true });
+    } catch (error) {
       console.error('Login failed:', error);
       toast({
-        title: "Login failed",
-        description: error.message || "An error occurred during login",
-        variant: "destructive"
+        title: t('signInFailed'),
+        description: error instanceof AccountUnavailableError
+          ? t('accountUnavailable')
+          : (error instanceof Error && error.message) || t('signInFailedDescription'),
+        variant: 'destructive',
       });
     } finally {
-      setIsLoading(false);
+      setIsSubmitting(false);
     }
   };
 
-  const handleSSOClick = async () => {
-    if (loginConfig?.url) {
-      try {
-        await handleSSOLogin(loginConfig.url);
-      } catch (error: any) {
-        toast({
-          title: "SSO Login failed",
-          description: error.message || "An error occurred during SSO login",
-          variant: "destructive"
-        });
-      }
-    }
+  const retrySso = async () => {
+    setSsoUnavailable(false);
+    await loadLoginConfiguration();
   };
 
-  const renderLoginMethod = () => {
-    if (authLoading || !loginConfig) {
-      return (
-        <div className="flex items-center justify-center p-8">
-          <div className="text-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 mx-auto"></div>
-            <p className="mt-2 text-sm text-gray-600">Loading login configuration...</p>
-          </div>
-        </div>
-      );
-    }
+  if (authLoading || !loginConfig) {
+    return (
+      <AuthShell>
+        <AuthStatus title={t('loading')} />
+      </AuthShell>
+    );
+  }
 
-    switch (loginConfig.method) {
-      case SSOTypes.SAML2:
-        return (
-          <div className="space-y-4">
-            <p className="text-sm text-gray-600 text-center">
-              This application uses SAML2 authentication
-            </p>
-            <Button 
-              onClick={handleSSOClick}
-              className="w-full"
-              disabled={!loginConfig.url}
-            >
-              Sign in with SAML2
-            </Button>
-          </div>
-        );
-
-      case SSOTypes.OIDC:
-        return (
-          <div className="space-y-4">
-            <p className="text-sm text-gray-600 text-center">
-              This application uses OpenID Connect authentication
-            </p>
-            <Button 
-              onClick={handleSSOClick}
-              className="w-full"
-              disabled={!loginConfig.url}
-            >
-              Sign in with OIDC
-            </Button>
-          </div>
-        );
-
-      case SSOTypes.DOLL:
-      default:
-        return (
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="username">Username</Label>
-              <Input
-                id="username"
-                type="text"
-                placeholder="Enter your username"
-                {...register('username')}
-                disabled={isLoading}
-              />
-              {errors.username && (
-                <p className="text-sm text-red-600">{errors.username.message}</p>
-              )}
-            </div>
-            
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                type="password"
-                placeholder="Enter your password"
-                {...register('password')}
-                disabled={isLoading}
-              />
-              {errors.password && (
-                <p className="text-sm text-red-600">{errors.password.message}</p>
-              )}
-            </div>
-            
-            <Button 
-              type="submit" 
-              className="w-full" 
-              disabled={isLoading}
-            >
-              {isLoading ? 'Signing in...' : 'Sign In'}
-            </Button>
-          </form>
-        );
-    }
-  };
+  if (loginConfig.method !== SSOTypes.DOLL) {
+    return (
+      <AuthShell>
+        {ssoUnavailable ? (
+          <AuthStatus
+            tone="danger"
+            icon={<AlertTriangle className="h-6 w-6" />}
+            title={t('sso.failedTitle')}
+            description={t('sso.missingUrl')}
+            actions={<Button onClick={retrySso}>{t('sso.retry')}</Button>}
+          />
+        ) : (
+          <AuthStatus title={t('sso.redirecting')} />
+        )}
+      </AuthShell>
+    );
+  }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle>Sign In</CardTitle>
-          <CardDescription>
-            {loginConfig?.method === SSOTypes.DOLL 
-              ? "Enter your credentials to access your account"
-              : "Use your organization's authentication system"
-            }
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {renderLoginMethod()}
-        </CardContent>
-      </Card>
-    </div>
+    <AuthShell>
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-6">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
+          <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
+        </div>
+
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="username">{t('username')}</Label>
+            <Input
+              id="username"
+              type="text"
+              autoComplete="username"
+              autoFocus
+              placeholder={t('usernamePlaceholder')}
+              aria-invalid={!!errors.username}
+              aria-describedby={errors.username ? 'username-error' : undefined}
+              {...register('username')}
+              disabled={isSubmitting}
+            />
+            {errors.username && (
+              <p id="username-error" role="alert" className="text-sm text-destructive">{errors.username.message}</p>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="password">{t('password')}</Label>
+            <Input
+              id="password"
+              type="password"
+              autoComplete="current-password"
+              placeholder={t('passwordPlaceholder')}
+              aria-invalid={!!errors.password}
+              aria-describedby={errors.password ? 'password-error' : undefined}
+              {...register('password')}
+              disabled={isSubmitting}
+            />
+            {errors.password && (
+              <p id="password-error" role="alert" className="text-sm text-destructive">{errors.password.message}</p>
+            )}
+          </div>
+        </div>
+
+        <Button type="submit" className="w-full" disabled={isSubmitting}>
+          {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
+          {isSubmitting ? t('submitting') : t('submit')}
+        </Button>
+      </form>
+    </AuthShell>
   );
 };
 

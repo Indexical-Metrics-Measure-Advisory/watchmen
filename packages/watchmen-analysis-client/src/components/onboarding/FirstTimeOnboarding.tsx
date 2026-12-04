@@ -1,16 +1,23 @@
 import React, { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
+import { isAuthPage } from "@/utils/authNavigation";
 
 const STORAGE_KEY = "ai-hypothesis-onboarding-shown";
 
 const FirstTimeOnboarding: React.FC = () => {
   const [visible, setVisible] = useState(false);
+  const { pathname } = useLocation();
 
   useEffect(() => {
+    // the welcome note is about the signed-in app, so it waits until the visitor is past the sign-in pages
+    if (isAuthPage(pathname)) {
+      return;
+    }
     const shown = localStorage.getItem(STORAGE_KEY);
     if (!shown) {
       setVisible(true);
     }
-  }, []);
+  }, [pathname]);
 
   const handleClose = () => {
     setVisible(false);

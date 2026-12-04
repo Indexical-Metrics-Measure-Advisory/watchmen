@@ -32,6 +32,7 @@ import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTenantAiEnabled } from '@/hooks/useTenantAiEnabled';
+import BrandMark from '@/components/brand/BrandMark';
 
 // Sidebar group visibility from environment variables (default to true)
 const SHOW_SMART_CONSOLE = (import.meta.env.VITE_SHOW_SMART_CONSOLE ?? 'true') === 'true';
@@ -161,21 +162,7 @@ const Sidebar: React.FC<SidebarProps> = ({ className }) => {
           "flex items-center gap-3 px-2",
           collapsed && "justify-center"
         )}>
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-purple-600 flex items-center justify-center shrink-0 shadow-sm">
-            <svg 
-              width="20" 
-              height="20" 
-              viewBox="0 0 24 24" 
-              fill="none" 
-              stroke="currentColor" 
-              strokeWidth="2.5" 
-              strokeLinecap="round" 
-              strokeLinejoin="round" 
-              className="text-white"
-            >
-              <path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z" />
-            </svg>
-          </div>
+          <BrandMark className="h-10 w-10 shadow-sm" />
           {!collapsed && (
             <div className="flex flex-col">
               <span className="text-xl font-bold tracking-tight text-foreground leading-none">{import.meta.env.VITE_APP_TITLE || 'DataMO'}</span>
