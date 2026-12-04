@@ -125,9 +125,9 @@ class Pusher:
 					return topic_id
 		raise CliError(f'topic [{topic_name}] not found on server after push')
 
-	def push_topics(self) -> Dict[str, str]:
+	def push_topics(self, source_dir: Path = None) -> Dict[str, str]:
 		"""Render + dry-run + push every topic; returns {topicName: topicId}."""
-		source_dir = self.settings.scenario_dir / 'topics'
+		source_dir = source_dir or self.settings.scenario_dir / 'topics'
 		target_dir = self.settings.vault_dir / 'transformation' / 'topics'
 		replacements = {'__DATASOURCE_CODE__': self.settings.datasource_code}
 		topic_ids: Dict[str, str] = {}
@@ -158,8 +158,8 @@ class Pusher:
 					'pipeline', 'push-file', str(t), '--vault', self.vault_arg()]),
 					('create', 'update')))
 
-	def push_semantic(self, topic_ids: Dict[str, str]) -> None:
-		source_dir = self.settings.scenario_dir / 'semantics'
+	def push_semantic(self, topic_ids: Dict[str, str], source_dir: Path = None) -> None:
+		source_dir = source_dir or self.settings.scenario_dir / 'semantics'
 		target_dir = self.settings.vault_dir / 'metrics' / 'semantics'
 		replacements = {
 			f'__TOPIC_ID_{name}__': topic_id for name, topic_id in topic_ids.items()
@@ -177,8 +177,8 @@ class Pusher:
 					'semantic', 'push-file', str(t), '--vault', self.metric_vault_arg()]),
 					('create', 'update')))
 
-	def push_metrics(self) -> None:
-		source_dir = self.settings.scenario_dir / 'metrics'
+	def push_metrics(self, source_dir: Path = None) -> None:
+		source_dir = source_dir or self.settings.scenario_dir / 'metrics'
 		target_dir = self.settings.vault_dir / 'metrics' / 'metric'
 		# same as semantic: argparse entrypoint carries the working --dry-run flag
 		for source in sorted(source_dir.glob('*.yml')):
@@ -192,16 +192,19 @@ class Pusher:
 					'metric', 'push-file', str(t), '--vault', self.metric_vault_arg()]),
 					('create', 'update')))
 
-	def push_ontology(self) -> None:
-		source_dir = self.settings.scenario_dir / 'ontology'
+	def push_ontology(self, source_dir: Path = None) -> None:
+		source_dir = source_dir or self.settings.scenario_dir / 'ontology'
 		target_dir = self.settings.vault_dir / 'ontology'
 		for source in sorted(source_dir.glob('*.yml')):
 			target = self.render(source, target_dir / source.name, {})
-			# the ontology upsert result carries no action field; name is its key
-			def push_and_expect(t=target, stem=source.stem) -> Dict[str, Any]:
+			# the ontology upsert result carries no action field; the business
+			# name inside the YAML (not the file stem) is its key
+			import yaml as pyyaml
+			expected_name = str((pyyaml.safe_load(target.read_text(encoding='utf-8')) or {}).get('name') or '').strip()
+			def push_and_expect(t=target, want=expected_name) -> Dict[str, Any]:
 				result = self.agent_cli(['ontology', 'push-file', str(t), '--vault', self.metric_vault_arg()])
-				if str(result.get('name') or '').strip() != stem:
-					raise CliError(f'ontology push returned name [{result.get("name")}], expected [{stem}]')
+				if str(result.get('name') or '').strip() != want:
+					raise CliError(f'ontology push returned name [{result.get("name")}], expected [{want}]')
 				return result
 			self._timed(f'push.ontology.{source.stem}', push_and_expect)
 

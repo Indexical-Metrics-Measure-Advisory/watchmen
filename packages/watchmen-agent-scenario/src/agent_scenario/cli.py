@@ -218,6 +218,20 @@ def cmd_config(args, settings: Settings, report: Report, pat: str) -> int:
 	return 0
 
 
+def cmd_life_check(args, settings: Settings, report: Report, pat: str) -> int:
+	from agent_scenario.life_check import run_life_check
+	run_life_check(settings, report)
+	return 0
+
+
+def cmd_life_run(args, settings: Settings, report: Report, pat: str) -> int:
+	from agent_scenario.life_run import run_life_run
+	admin_client, metricflow_client = build_clients(settings, pat)
+	run_life_run(settings, report, pat, admin_client, metricflow_client,
+		skip_build=args.skip_build)
+	return 0
+
+
 COMMANDS = {
 	'bootstrap': cmd_bootstrap,
 	'push': cmd_push,
@@ -228,6 +242,8 @@ COMMANDS = {
 	'merge-check': cmd_merge_check,
 	'edge-check': cmd_edge_check,
 	'pull-check': cmd_pull_check,
+	'life-check': cmd_life_check,
+	'life-run': cmd_life_run,
 	'teardown': cmd_teardown,
 	'run': cmd_run,
 	'config': cmd_config,
@@ -267,6 +283,19 @@ def build_parser() -> argparse.ArgumentParser:
 		'pull-check',
 		help='pull every scenario entity back via agent-cli and diff business fields against the '
 			'source YAML (two-way sync contract, pull half)')
+	subparsers.add_parser(
+		'life-check',
+		help='run the 22-request life-insurance ontology AI-consumption dataset (policy lifecycle '
+			'queries, metrics, subject variants, guardrails) against a SEPARATE tenant; '
+			'requires SCN_LIFE_PAT and the deployed DataMo ontology + demo dataset')
+	life_run_parser = subparsers.add_parser(
+		'life-run',
+		help='build the AI-ready life-insurance scenario in the OPERATING tenant (40 topics + 4 '
+			'semantic models + 10 metrics + 16-object ontology + 40-table mock data, all via '
+			'agent-cli push and datasource rebinding) and run the request suite against it')
+	life_run_parser.add_argument(
+		'--skip-build', action='store_true',
+		help='skip the build phase (data + pushes); only rebind and run the request suite')
 
 	teardown_parser = subparsers.add_parser('teardown', help='best-effort removal of scenario entities')
 	teardown_parser.add_argument(
@@ -292,7 +321,8 @@ def main() -> None:
 	try:
 		if args.command != 'config':
 			settings.workdir.mkdir(parents=True, exist_ok=True)
-		pat = resolve_pat(settings)
+		# config and life-check run on their own credentials (SCN_LIFE_PAT)
+		pat = '' if args.command in ('config', 'life-check') else resolve_pat(settings)
 		exit_code = COMMANDS[args.command](args, settings, report, pat)
 	except (ScenarioError, HttpError) as e:
 		report.record(args.command, False, truncate(e))

@@ -1,4 +1,4 @@
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 import requests
 
@@ -82,3 +82,22 @@ class ApiClient:
 		if not response.content:
 			return {}
 		return response.json()
+
+	def request(self, method: str, path: str, json_body: Any = None, params=None) -> Tuple[int, Any]:
+		"""Non-raising variant for tests that EXPECT an error status.
+
+		Returns (http_status, parsed_body_or_text); network errors still raise
+		HttpError since no status can be reported for them.
+		"""
+		url = f'{self.host}/{path.lstrip("/")}'
+		headers = self._auth_header()
+		try:
+			response = requests.request(
+				method, url, params=params, json=json_body,
+				headers=headers, timeout=self.timeout)
+		except requests.RequestException as e:
+			raise HttpError(f'{method} {path} failed: {e}') from e
+		try:
+			return response.status_code, response.json()
+		except ValueError:
+			return response.status_code, response.text

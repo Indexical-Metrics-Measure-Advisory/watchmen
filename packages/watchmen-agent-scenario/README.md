@@ -76,6 +76,8 @@ and writes `agent-scenario-work/scenario-report.json`.
 | `merge-check` | inject one changed record (P101 premium +100), re-run every runtime assertion against the shifted expectations (insert-or-merge **UPDATE propagation** through pipelines, metrics and the ontology derived attribute), restore the original value and assert the aggregates fall back | data-change semantics; `run` executes it automatically after `verify` |
 | `edge-check` | inject the edge dataset (NULL / zero / negative premium, leap-day and year-end dates, long unicode name, customer rename event), assert NULL-safe aggregation, negative values, non-key merge and date boundaries, then truncate every physical table and replay the base mock | edge-value semantics + the truncate/replay heal path; `run` executes it automatically |
 | `pull-check` | pull every scenario entity back via `agent-cli` (`topic/pipeline/ontology pull-name`) and diff business fields against the source YAML | two-way sync contract, pull half; `run` executes it automatically |
+| `life-check` | run the **22-request life-insurance ontology AI-consumption dataset** (`scenario/life/`): 12 policy-lifecycle queries (incl. multi-hop derived attributes), 5 governed metrics (ANP/AFYP/claims ratio/...), 2 subject-criteria dataset variants, 3 guardrails (no-filter and undeclared-field must 400; compile preview) against the deployed DataMo Life Insurance Ontology in a **separate tenant** | read-only; needs `SCN_LIFE_PAT` + the deployed ontology/demo dataset; not part of `run` |
+| `life-run [--skip-build]` | **build the AI-ready life scenario in the OPERATING tenant** from `scenario/life-full/`: load the 41-table mock dataset, push 41 topics + 4 semantic models + 10 metrics + the 16-object ontology (all via agent-cli), bind datasource, then run the 20-query suite (subjects skipped — connected-space not ported). Fully idempotent (136 steps) | first-class citizen: no demo tenant needed, everything lives in your own tenant |
 | `teardown [--drop-db]` | best-effort removal of all scenario entities (needs `TUPLE_DELETABLE` server-side); `--drop-db` also drops the MySQL database | clean slate / CI teardown |
 | `config` | print resolved settings with secrets masked | debugging env wiring |
 
@@ -116,6 +118,9 @@ is hand-written twice.
 | `SCN_MYSQL_DATABASE` | `watchmen_agent_scenario` | scenario database name |
 | `SCN_DATASOURCE_CODE` | `agent_scenario` | `dataSourceCode` referenced by the topic YAML |
 | `SCN_WORKDIR` | `agent-scenario-work` | working dir for vaults and the report |
+| `SCN_LIFE_PAT` | — | PAT of the tenant hosting the DataMo Life Insurance Ontology (`life-check` only) |
+| `SCN_LIFE_ONTOLOGY_ID` | `1562553894675938304` | ontology id the life dataset queries |
+| `SCN_LIFE_DOLL_HOST` | `SCN_DOLL_HOST` | doll host for the life subject-criteria requests |
 
 Secrets live only inside the working directory (gitignored); never commit it.
 

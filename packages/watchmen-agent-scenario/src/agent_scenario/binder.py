@@ -15,13 +15,13 @@ def find_ontology_id(client: ApiClient, name: str) -> str:
 
 def bind_ontology_datasource(
 		settings: Settings, report: Report, metricflow_client: ApiClient,
-		data_source_id: str) -> Dict[str, Any]:
-	"""Point every VirtualObject of the scenario ontology at the scenario datasource.
+		data_source_id: str, ontology_name: str = None) -> Dict[str, Any]:
+	"""Point every VirtualObject of the given ontology at the scenario datasource.
 
 	The no-id agent YAML cannot carry VirtualObject.datasourceId, so ontology query
 	would return empty data; this REST patch makes real data queries possible.
 	"""
-	ontology_id = find_ontology_id(metricflow_client, settings.scenario_name)
+	ontology_id = find_ontology_id(metricflow_client, ontology_name or settings.scenario_name)
 	ontology = metricflow_client.get('/ontology/get', params={'ontologyId': ontology_id})
 	bound = 0
 	for virtual_object in ontology.get('virtualObjects') or []:

@@ -28,6 +28,12 @@ class Settings:
 		self.datasource_code = os.environ.get('SCN_DATASOURCE_CODE', 'agent_scenario').strip()
 		self.workdir = Path(os.environ.get('SCN_WORKDIR', 'agent-scenario-work'))
 		self.scenario_name = 'agent-scenario-policy-ontology'
+		# life-insurance ontology scenario: a SEPARATE tenant/dataset (demo)
+		# deployed by the ontology pipeline; only queried here, never rebuilt
+		self.life_pat = os.environ.get('SCN_LIFE_PAT', '').strip()
+		self.life_ontology_id = os.environ.get('SCN_LIFE_ONTOLOGY_ID', '').strip() \
+			or '1562553894675938304'
+		self.life_doll_host = self._host('SCN_LIFE_DOLL_HOST', self.doll_host)
 
 	@staticmethod
 	def _host(name: str, default: str) -> str:
@@ -79,5 +85,7 @@ class Settings:
 			'mysqlPassword': mask(self.mysql_password),
 			'mysqlDatabase': self.mysql_database,
 			'datasourceCode': self.datasource_code,
+			'lifeOntologyId': self.life_ontology_id,
+			'lifePat': mask(self.life_pat),
 			'workdir': str(self.workdir),
 		}
