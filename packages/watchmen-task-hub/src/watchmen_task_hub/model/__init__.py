@@ -1,4 +1,4 @@
-from .adapter import AdapterCapabilities, DiscoveredTask, RunHandle, RunRequest, SyncCursor, TaskAdapter
+from .adapter import AdapterCapabilities, DiscoveredTask, EngineRunSnapshot, RunHandle, RunRequest, SyncCursor, TaskAdapter
 from .alert import AlertDeliveryStatus, AlertEventType, TaskAlertEvent, TaskAlertEventId, TaskAlertRule, TaskAlertRuleId
 from .run import RunDependencyState, TaskRun, TaskRunDependency, TaskRunDependencyId, TaskRunId, TaskRunStatus, \
 	TERMINAL_RUN_STATUSES, TriggerType

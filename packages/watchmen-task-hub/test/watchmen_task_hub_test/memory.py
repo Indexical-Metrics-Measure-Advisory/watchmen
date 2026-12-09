@@ -103,6 +103,20 @@ class RunRepository(MemoryRepository):
 	def find_waiting(self, tenant_id):
 		return [item for item in self.items if item.status == 'WAITING' and item.tenantId == tenant_id]
 
+	def find_pending(self, tenant_id):
+		return [item for item in self.items if item.status == 'PENDING' and item.tenantId == tenant_id]
+
+	def find_running(self, tenant_id):
+		return [item for item in self.items if item.status == 'RUNNING' and item.tenantId == tenant_id]
+
+	def claim_pending(self, run_id, tenant_id, started_at, user_id):
+		run = self.find_by_run_id(run_id, tenant_id)
+		if run is None or run.status != 'PENDING':
+			return False
+		run.status = 'RUNNING'
+		run.startedAt = started_at
+		return True
+
 
 class RunDependencyRepository(MemoryRepository):
 	id_attribute = 'runDependencyId'

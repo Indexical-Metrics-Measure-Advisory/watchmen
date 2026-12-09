@@ -2,8 +2,8 @@ import unittest
 from datetime import date, datetime, timedelta
 
 from watchmen_auth import fake_tenant_admin
-from watchmen_task_hub.model import AdapterCapabilities, DependencyAdoptionStatus, EngineRef, ExecutionMode, RunHandle, \
-	RunRequest, TaskDefinition, TaskDependency, TaskRunStatus, TaskType, TriggerType
+from watchmen_task_hub.model import AdapterCapabilities, DependencyAdoptionStatus, EngineRef, EngineRunSnapshot, ExecutionMode, \
+	RunHandle, RunRequest, TaskDefinition, TaskDependency, TaskRunStatus, TaskType, TriggerType
 from watchmen_task_hub.service import TaskConflictException, TaskRunOrchestrationService, TaskValidationException
 
 from .memory import DependencyRepository, LockRepository, RunDependencyRepository, RunRepository, TaskRepository
@@ -22,6 +22,13 @@ class RecordingAdapter:
 	def run(self, task, principal, run, params):
 		self.calls.append(run.runId)
 		return RunHandle(engineRunKey=f'metricflow:engine-{run.runId}', resultRefs={'engine': 'metricflow'})
+
+
+class PollingAdapter(RecordingAdapter):
+	def poll_run(self, handle):
+		return EngineRunSnapshot(
+			status=TaskRunStatus.SUCCESS.value, rowCount=42,
+			resultRefs={**handle.resultRefs, 'polled': True})
 
 
 class RecordingCallbackNotifier:
@@ -98,6 +105,25 @@ class TaskRunServiceTest(unittest.TestCase):
 		self.assertEqual(TriggerType.DEPENDENCY, recovered[0].triggerType)
 		self.assertEqual(TaskRunStatus.PENDING, recovered[0].status)
 		self.assertEqual(TaskRunStatus.SKIPPED, downstream.status)
+
+	def test_dispatch_is_claimed_only_once(self):
+		run = self.service.trigger('upstream', self.request, TriggerType.API)
+		adapter = RecordingAdapter()
+		first = self.service.dispatch(run.runId, adapter)
+		second = self.service.dispatch(run.runId, adapter)
+		self.assertEqual(1, len(adapter.calls))
+		self.assertEqual(first.runId, second.runId)
+		self.assertEqual(TaskRunStatus.RUNNING, second.status)
+
+	def test_poll_closes_engine_run_and_projects_facts(self):
+		run = self.service.trigger('upstream', self.request, TriggerType.API)
+		adapter = PollingAdapter()
+		self.service.dispatch(run.runId, adapter)
+		polled = self.service.poll(run.runId, adapter)
+		self.assertEqual(TaskRunStatus.SUCCESS, polled.status)
+		self.assertEqual(42, polled.rowCount)
+		self.assertTrue(polled.resultRefs['polled'])
+		self.assertIsNotNone(polled.finishedAt)
 
 	def test_terminal_status_cannot_reopen(self):
 		run = self.service.trigger('upstream', RunRequest(processDate=date(2026, 11, 2)), TriggerType.MANUAL)

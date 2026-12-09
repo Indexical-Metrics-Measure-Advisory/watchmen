@@ -33,6 +33,13 @@ class RunHandle(ExtendedBaseModel):
 	resultRefs: Dict[str, Any] = {}
 
 
+class EngineRunSnapshot(ExtendedBaseModel):
+	status: Optional[str] = None
+	rowCount: Optional[int] = None
+	errorMessage: Optional[str] = None
+	resultRefs: Dict[str, Any] = {}
+
+
 class RunRequest(ExtendedBaseModel):
 	processDate: Optional[date] = None
 	windowStart: Optional[datetime] = None
@@ -68,4 +75,4 @@ class TaskAdapter(Protocol):
 
 	def rerun_failed(self, task: TaskDefinition, run: TaskRun) -> RunHandle: ...
 
-	def poll_run(self, handle: RunHandle) -> Optional[TaskRun]: ...
+	def poll_run(self, handle: RunHandle) -> Optional[EngineRunSnapshot]: ...

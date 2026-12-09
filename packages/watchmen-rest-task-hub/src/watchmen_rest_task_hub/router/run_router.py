@@ -6,7 +6,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from watchmen_model.common import Pageable
 from watchmen_task_hub.meta.common import value_of
-from watchmen_task_hub.model import RefRole, RunRequest, TaskRunStatus, TaskType, TriggerType
+from watchmen_task_hub.model import RefRole, RunRequest, TaskRunStatus, TaskType, TriggerType, TERMINAL_RUN_STATUSES
 from watchmen_task_hub.service import TaskCapabilityException, TaskConflictException, TaskNotFoundException, TaskValidationException
 
 from ..adapter_registry import task_adapter_registry
@@ -120,4 +120,6 @@ def run_callback(
 		run.resultRefs = request.resultRefs or run.resultRefs
 		run = services.run_orchestration.transition(
 			run, request.status, error_message=request.errorMessage, result_refs=run.resultRefs)
+		if value_of(run.status) in TERMINAL_RUN_STATUSES:
+			services.run_orchestration.recover_skipped_downstream(run)
 		return run_to_dict(services, run, include_dependencies=True)

@@ -228,7 +228,13 @@ class TaskRunOrchestrationService:
 			raise TaskConflictException(f'Task [{task.taskId}] is disabled.')
 		if adapter.task_type != task.taskType or not adapter.capabilities().run:
 			raise TaskCapabilityException(f'Adapter [{adapter.name}] cannot run task [{task.taskId}].')
-		run = self.transition(run, TaskRunStatus.RUNNING)
+		started_at = get_current_time_in_seconds()
+		if not self.run_service.claim_pending(
+				run.runId, run.tenantId, started_at, self.principal_service.get_user_id()):
+			return self.get_run(run_id)
+		run.status = TaskRunStatus.RUNNING
+		run.startedAt = started_at
+		self.notify_callback(run)
 		try:
 			handle = adapter.run(task, self.principal_service, run, params or {})
 			return self.bind_handle(run, handle)
@@ -245,6 +251,28 @@ class TaskRunOrchestrationService:
 		run.engineRunKey = handle.engineRunKey
 		run.executionTarget = handle.executionTarget
 		run.resultRefs = handle.resultRefs or {}
+		return self.run_service.update(run)
+
+	def poll(self, run_id: TaskRunId, adapter: TaskAdapter) -> TaskRun:
+		run = self.get_run(run_id)
+		if value_of(run.status) != TaskRunStatus.RUNNING.value:
+			return run
+		snapshot = adapter.poll_run(RunHandle(
+			engineRunKey=run.engineRunKey, executionTarget=run.executionTarget,
+			resultRefs=run.resultRefs or {}))
+		if snapshot is None:
+			return run
+		if snapshot.rowCount is not None:
+			run.rowCount = snapshot.rowCount
+		if snapshot.resultRefs:
+			run.resultRefs = snapshot.resultRefs
+		if snapshot.status is not None and snapshot.status != value_of(run.status):
+			run = self.transition(
+				run, TaskRunStatus(snapshot.status), error_message=snapshot.errorMessage,
+				result_refs=snapshot.resultRefs)
+			if value_of(run.status) in TERMINAL_RUN_STATUSES:
+				self.recover_skipped_downstream(run)
+			return run
 		return self.run_service.update(run)
 
 	def rerun(
