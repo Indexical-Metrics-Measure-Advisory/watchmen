@@ -3,7 +3,7 @@ export enum Router {
 	MOCK_SAML2_LOGIN = '/saml/login',
 	MOCK_OIDC_LOGIN = '/oidc/login',
 	SAML2_CALLBACK = '/saml/callback',
-	OIDC_CALLBACK = 'oidc/callback',
+	OIDC_CALLBACK = '/oidc/callback',
 
 	ADMIN = '/admin',
 	ADMIN_ALL = '/admin/*',
