@@ -209,8 +209,8 @@ class SourceExtractor(ExtractorSPI, ABC):
 			return ArrayHelper(ignored_path_list).reduce(ignored_path, data_dict)
 
 		def process_need_flatten(data_need_flatten: Optional[Union[List[Union[str, int]], str]]) -> Optional[str]:
-			if isinstance(data_need_flatten, List):
-				return ','.join(data_need_flatten)
+			if isinstance(data_need_flatten, (list, dict)):
+				return json.dumps(data_need_flatten, ensure_ascii=False)
 			else:
 				return data_need_flatten
 
