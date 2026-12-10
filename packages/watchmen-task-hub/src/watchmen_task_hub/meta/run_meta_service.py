@@ -1,10 +1,10 @@
-from datetime import date
+from datetime import date, datetime
 from typing import List, Optional
 
 from watchmen_meta.common import TupleShaper
 from watchmen_model.common import DataPage, Pageable, TenantId
-from watchmen_storage import ColumnNameLiteral, EntityCriteriaExpression, EntityCriteriaJoint, \
-	EntityCriteriaJointConjunction, EntityRow, EntityShaper, EntitySortColumn, EntitySortMethod
+from watchmen_storage import ColumnNameLiteral, EntityCriteriaExpression, EntityRow, EntityShaper, EntitySortColumn, \
+	EntitySortMethod
 from watchmen_utilities import is_not_blank
 
 from ..model.run import RunDependencyState, TaskRun, TaskRunDependency, TaskRunDependencyId, TaskRunId, TaskRunStatus, \
@@ -105,6 +105,32 @@ class TaskRunService(TaskHubTupleService):
 		return self.storage.find(self.get_entity_finder(criteria=[
 			EntityCriteriaExpression(left=ColumnNameLiteral(columnName='status'), right=TaskRunStatus.WAITING.value),
 			*tenant_criteria(tenant_id)]))
+
+	def find_pending(self, tenant_id: Optional[TenantId] = None) -> List[TaskRun]:
+		return self.storage.find(self.get_entity_finder(criteria=[
+			EntityCriteriaExpression(left=ColumnNameLiteral(columnName='status'), right=TaskRunStatus.PENDING.value),
+			*tenant_criteria(tenant_id)]))
+
+	def find_running(self, tenant_id: Optional[TenantId] = None) -> List[TaskRun]:
+		return self.storage.find(self.get_entity_finder(criteria=[
+			EntityCriteriaExpression(left=ColumnNameLiteral(columnName='status'), right=TaskRunStatus.RUNNING.value),
+			*tenant_criteria(tenant_id)]))
+
+	def claim_pending(
+			self, run_id: TaskRunId, tenant_id: TenantId, started_at: datetime, user_id: Optional[str]
+	) -> bool:
+		updated = self.storage.update(self.get_entity_updater(
+			criteria=[
+				EntityCriteriaExpression(left=ColumnNameLiteral(columnName='run_id'), right=run_id),
+				EntityCriteriaExpression(left=ColumnNameLiteral(columnName='status'), right=TaskRunStatus.PENDING.value),
+				*tenant_criteria(tenant_id)],
+			update={
+				'status': TaskRunStatus.RUNNING.value,
+				'started_at': started_at,
+				'last_modified_at': started_at,
+				'last_modified_by': user_id
+			}))
+		return updated == 1
 
 	def find_page(
 			self, task_id: Optional[TaskDefinitionId], task_type: Optional[TaskType], status: Optional[TaskRunStatus],

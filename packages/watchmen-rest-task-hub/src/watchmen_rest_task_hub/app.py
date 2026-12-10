@@ -22,10 +22,19 @@ class TaskHubApp(RestApp):
 		return is_token_revoked
 
 	def post_construct(self, app: FastAPI) -> None:
-		pass
+		from watchmen_task_hub.model import TaskType
+		from .adapter_registry import register_task_adapter, task_adapter_registry
+		from .metricflow_adapter import MetricFlowMaterializationAdapter
+		if not any(adapter.task_type == TaskType.MATERIALIZATION for adapter in task_adapter_registry.list()):
+			register_task_adapter(MetricFlowMaterializationAdapter())
 
 	def on_startup(self, app: FastAPI) -> None:
-		pass
+		from .worker import start_taskhub_worker
+		start_taskhub_worker()
+
+	def on_shutdown(self, app: FastAPI) -> None:
+		from .worker import stop_taskhub_worker
+		stop_taskhub_worker()
 
 
 taskhub_app = TaskHubApp(taskhub_settings)

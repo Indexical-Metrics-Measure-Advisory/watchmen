@@ -21,6 +21,14 @@ class DdlTest(unittest.TestCase):
 				self.assertIn(f'CREATE TABLE {table}', content, dialect)
 			for constraint in ('uk_run_attempt', 'uk_run_idempotency', 'uk_run_engine', 'uk_alert_event_key', 'uk_task_job_lock'):
 				self.assertIn(constraint, content, dialect)
+			column_type = {
+				'mysql': 'VARCHAR(64)', 'postgresql': 'VARCHAR(64)',
+				'oracle': 'VARCHAR2(64)', 'mssql': 'NVARCHAR(64)'
+			}[dialect]
+			self.assertIn(f'request_hash {column_type}', content, dialect)
+			self.assertIn(f'callback_token_hash {column_type}', content, dialect)
+			if dialect == 'mysql':
+				self.assertIn('`cursor` JSON', content, dialect)
 			migration = (ddl_dir / '00010-task_integration.ddl.sql').read_text()
 			self.assertIn('external_trigger', migration, dialect)
 			self.assertIn('callback', migration, dialect)

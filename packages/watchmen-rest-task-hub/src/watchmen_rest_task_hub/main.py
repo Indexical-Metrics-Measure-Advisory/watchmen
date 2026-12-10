@@ -22,6 +22,11 @@ def startup():
 	taskhub_app.on_startup(app)
 
 
+@app.on_event('shutdown')
+def shutdown():
+	taskhub_app.on_shutdown(app)
+
+
 app.include_router(health_router.router)
 if taskhub_app.get_settings().TASKHUB_ON:
 	ArrayHelper([

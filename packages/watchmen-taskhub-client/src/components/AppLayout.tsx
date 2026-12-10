@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
-  Bell, Boxes, CalendarRange, Clock3, DatabaseZap,
+  Bell, Boxes, CalendarRange, DatabaseZap,
   GitBranch, LayoutDashboard, ListChecks, LogOut, Menu, Network, PanelLeftClose, Play,
   Search, Workflow, X
 } from 'lucide-react';
@@ -31,9 +31,11 @@ export default function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
-  const { notice, dismissNotice } = useTaskHub();
+  const { notice, dismissNotice, tasks, runs, alerts } = useTaskHub();
   const { user, logout } = useAuth();
   const { t, i18n } = useTranslation();
+  const taskTypeCount = new Set(tasks.map((task) => task.type)).size;
+  const latestProcessDate = runs.reduce((latest, run) => run.processDate > latest ? run.processDate : latest, '');
 
   useEffect(() => setMobileOpen(false), [location.pathname]);
   useEffect(() => {
@@ -77,7 +79,7 @@ export default function AppLayout() {
           {!collapsed && (
             <div className="mb-3 rounded-xl border border-blue-100 bg-gradient-to-br from-blue-50 to-violet-50 p-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-blue-800"><DatabaseZap className="h-4 w-4" />{t('构建视图已连接')}</div>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">{t('{{count}} 个任务 · {{engines}} 类引擎', { count: 10, engines: 5 })}<br />processDate 2026-11-03</p>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">{t('{{count}} 个任务 · {{types}} 种类型', { count: tasks.length, types: taskTypeCount })}<br />processDate {latestProcessDate || '—'}</p>
             </div>
           )}
           <button onClick={() => setCollapsed((value) => !value)} className="hidden h-9 w-full items-center justify-center gap-2 rounded-lg text-xs text-slate-500 hover:bg-accent md:flex">
@@ -96,13 +98,13 @@ export default function AppLayout() {
             <Link to="/tasks" className="hidden h-8 items-center gap-2 rounded-md border bg-slate-50 px-3 text-xs text-muted-foreground hover:bg-accent sm:flex"><Search className="h-3.5 w-3.5" />{t('搜索任务或资产')}<kbd className="rounded border bg-white px-1 text-[10px]">⌘ K</kbd></Link>
             <select aria-label={t('语言')} value={i18n.language} onChange={(event) => void i18n.changeLanguage(event.target.value)} className="h-8 rounded-md border bg-white px-2 text-xs text-slate-600"><option value="zh-CN">简体中文</option><option value="en">English</option></select>
             <span className="hidden items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 lg:inline-flex"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />{t(import.meta.env.VITE_TASKHUB_DATA_SOURCE === 'rest' ? 'REST API' : 'Mock 数据')}</span>
-            <Link to="/" className="relative rounded-md p-2 text-slate-500 hover:bg-accent"><Bell className="h-[18px] w-[18px]" /><span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-rose-500" /></Link>
+            <Link to="/" className="relative rounded-md p-2 text-slate-500 hover:bg-accent" aria-label={t('最近告警')}><Bell className="h-[18px] w-[18px]" />{alerts.length > 0 && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-rose-500" />}</Link>
             <div className="hidden h-6 w-px bg-border sm:block" />
             <button className="flex items-center gap-2 rounded-md p-1.5 hover:bg-accent" onClick={logout} title={t('退出登录')}><div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-violet-600 text-xs font-semibold text-white">{user?.name.slice(0, 1)}</div><div className="hidden text-left lg:block"><div className="text-xs font-medium">{user?.name}</div><div className="text-[10px] text-muted-foreground">{user?.role}</div></div><LogOut className="h-3.5 w-3.5 text-slate-400" /></button>
           </div>
         </header>
         <main><Outlet /></main>
-        <footer className="flex items-center justify-between border-t border-border/60 px-6 py-4 text-[11px] text-muted-foreground"><span>Watchmen Task Hub · UI Preview</span><span className="flex items-center gap-1"><Clock3 className="h-3 w-3" />{t('数据更新于 10:45:36')}</span></footer>
+        <footer className="border-t border-border/60 px-6 py-4 text-[11px] text-muted-foreground">{APP_TITLE}</footer>
       </div>
 
       {notice && (

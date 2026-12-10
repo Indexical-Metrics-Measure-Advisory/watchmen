@@ -9,7 +9,7 @@ export default function TrendChart({ data }: { data: SuccessTrendPoint[] }) {
   const top = 18;
   const chartHeight = 138;
   const chartWidth = width - left - 18;
-  const min = 94;
+  const min = 0;
   const max = 100;
   const x = (index: number) => left + (index / Math.max(data.length - 1, 1)) * chartWidth;
   const y = (rate: number) => top + ((max - rate) / (max - min)) * chartHeight;
@@ -22,7 +22,7 @@ export default function TrendChart({ data }: { data: SuccessTrendPoint[] }) {
     <div className="w-full overflow-hidden">
       <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-label={t('近七日任务成功率趋势')}>
         <defs><linearGradient id="success-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#2492ff" stopOpacity="0.22" /><stop offset="100%" stopColor="#2492ff" stopOpacity="0" /></linearGradient></defs>
-        {[94, 96, 98, 100].map((tick) => (
+        {[0, 25, 50, 75, 100].map((tick) => (
           <g key={tick}><line x1={left} y1={y(tick)} x2={width - 18} y2={y(tick)} stroke="#e8eef5" strokeDasharray="3 4" /><text x={left - 8} y={y(tick) + 4} textAnchor="end" fontSize="10" fill="#94a3b8">{tick}%</text></g>
         ))}
         <path d={area} fill="url(#success-area)" />

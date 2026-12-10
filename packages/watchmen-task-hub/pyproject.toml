@@ -11,6 +11,7 @@ packages = [
 [tool.poetry.dependencies]
 python = "~3.12"
 requests = "^2.32.3"
+apscheduler = "^3.11"
 watchmen-model = { path = "../watchmen-model", develop = true }
 watchmen-meta = { path = "../watchmen-meta", develop = true }
 watchmen-utilities = { path = "../watchmen-utilities", develop = true }

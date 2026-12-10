@@ -5,15 +5,15 @@ import type { ScheduleDefinition, TaskCallbackConfig } from '@/types';
 
 export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs));
 
-export const formatDuration = (ms?: number) => {
-  if (ms === undefined) return '—';
+export const formatDuration = (ms?: number | null) => {
+  if (ms == null) return '—';
   if (ms < 1000) return `${ms}ms`;
   if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
   return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`;
 };
 
-export const formatRows = (value?: number) => {
-  if (value === undefined) return '—';
+export const formatRows = (value?: number | null) => {
+  if (value == null) return '—';
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
   if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
   return value.toLocaleString();

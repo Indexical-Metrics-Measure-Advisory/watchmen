@@ -127,3 +127,8 @@ packages/watchmen-rest-doll/test/.mimosa/hook-status/sess_ad805695-9c88-4359-84a
 /packages/watchmen-collector-surface/.mimosa
 /packages/watchmen-taskhub-client/node_modules
 /packages/watchmen-ingestion-client/.mimosa
+/packages/watchmen-agent-scenario/scenario/life
+/packages/watchmen-agent-scenario/scenario
+/packages/watchmen-analysis-client/src/components/ontology/.mimosa
+/packages/watchmen-agent-scenario/src/agent_scenario
+/packages/watchmen-agent-scenario/test

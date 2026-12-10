@@ -110,15 +110,25 @@ export const exchangeOnSaml2 = async (request: Saml2LoginRequest): Promise<SSOLo
 		};
 	} else {
 		delete request.mockUserName;
-		const response = await post({api: Apis.EXCHANGE_SAML2_TOKEN, data: request});
-		saveTokenIntoSession(response.accessToken ?? response.access_token);
-		return {
-			pass: true,
-			accountName: response.accountName,
-			admin: isAdmin(response),
-			super: isSuperAdmin(response),
-			tenantId: response.tenantId
-		};
+		try {
+			const response = await post({api: Apis.EXCHANGE_SAML2_TOKEN, data: request});
+			saveTokenIntoSession(response.accessToken ?? response.access_token);
+			return {
+				pass: true,
+				accountName: response.accountName,
+				admin: isAdmin(response),
+				super: isSuperAdmin(response),
+				tenantId: response.tenantId
+			};
+		} catch {
+			return {
+				pass: false,
+				accountName: '',
+				admin: false,
+				super: false,
+				tenantId: ''
+			};
+		}
 	}
 };
 

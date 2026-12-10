@@ -403,5 +403,16 @@ export const en = {
   '等待分发': 'Waiting for dispatch',
   '实例锁到期': 'Instance lock expires',
   '统一 schema 查询每次执行尝试，追溯上游链，并核对多节点实例认领与幂等信息': 'Inspect every attempt, trace upstream dependencies, and verify node claims and idempotency across the cluster',
-  '编排保障：共享数据库实例锁、多节点唯一约束防重、多上游 AND、LATEST_RUN / SAME_WINDOW 实例策略、失败重跑恢复、20 层传导上限。流式 Pipeline 不参与实例依赖。': 'Orchestration safeguards: shared database instance locks, multi-node uniqueness, multi-upstream AND, LATEST_RUN / SAME_WINDOW alignment, failure recovery and a depth limit of 20. Streaming Pipelines do not use instance dependencies.'
+  '编排保障：共享数据库实例锁、多节点唯一约束防重、多上游 AND、LATEST_RUN / SAME_WINDOW 实例策略、失败重跑恢复、20 层传导上限。流式 Pipeline 不参与实例依赖。': 'Orchestration safeguards: shared database instance locks, multi-node uniqueness, multi-upstream AND, LATEST_RUN / SAME_WINDOW alignment, failure recovery and a depth limit of 20. Streaming Pipelines do not use instance dependencies.',
+  '任务运行概览': 'Task execution overview',
+  '{{date}} · 跨采集、物化、Pipeline、快照与质量任务的统一运行视图': '{{date}} · Unified execution across collectors, materializations, pipelines, snapshots and quality jobs',
+  '{{count}} 次已收口运行': '{{count}} finalized runs',
+  '按今日完成时间统计': 'Based on runs completed today',
+  '今日失败，按完成时间倒序': 'Failures from today, sorted by completion time',
+  '今日没有失败运行': 'No failed runs today',
+  '持久化告警事件': 'Persisted alert events',
+  '暂无告警': 'No alerts',
+  '{{count}} 个适配器': '{{count}} adapters',
+  '同步于 {{time}}': 'Synced at {{time}}',
+  '{{count}} 个任务 · {{types}} 种类型': '{{count}} tasks · {{types}} types'
 };
