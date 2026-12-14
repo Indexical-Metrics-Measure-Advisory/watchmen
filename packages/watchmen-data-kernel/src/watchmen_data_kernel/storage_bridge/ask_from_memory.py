@@ -417,6 +417,18 @@ class ParsedMemoryTopicFactorParameter(ParsedMemoryParameter):
 		return self.askValue(variables, principal_service)
 
 
+def create_ask_variable_value(parameter: VariableParameter) -> Callable[[PipelineVariables, PrincipalService], Any]:
+	if is_blank(parameter.factorName):
+		# no factor declared, return variable directly
+		return create_get_from_variables_with_prefix('', parameter.variableName)
+	else:
+		full_name = f'{parameter.variableName}.{parameter.factorName}'
+		names = split_variable_segments(full_name)
+		return lambda variables, principal_service: get_value_from(
+			full_name, names,
+			create_get_value_from_variables(variables), create_is_list_from_variables(variables))
+	
+
 class ParsedMemoryVariableParameter(ParsedMemoryParameter):
 	variableName: str = None
 	askValue: Callable[[PipelineVariables, PrincipalService], Any] = None
@@ -424,17 +436,8 @@ class ParsedMemoryVariableParameter(ParsedMemoryParameter):
 	def parse(self, parameter: VariableParameter, principal_service: PrincipalService) -> None:
 		if is_blank(parameter.variableName):
 			raise DataKernelException(f'Variable name not declared.')
-		self.variableName = parameter.variableName
-
-		if is_blank(parameter.factorName):
-			# no factor declared, return variable directly
-			self.askValue = create_get_from_variables_with_prefix('', parameter.variableName)
-		else:
-			full_name = f'{parameter.variableName}.{parameter.factorName}'
-			names = split_variable_segments(full_name)
-			self.askValue = lambda variables, principal_service: get_value_from(
-				full_name, names,
-				create_get_value_from_variables(variables), create_is_list_from_variables(variables))
+		self.askValue = create_ask_variable_value(parameter)
+		
 
 	def value(self, variables: PipelineVariables, principal_service: PrincipalService) -> Any:
 		return self.askValue(variables, principal_service)

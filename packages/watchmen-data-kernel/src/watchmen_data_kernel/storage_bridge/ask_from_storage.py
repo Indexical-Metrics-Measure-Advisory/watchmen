@@ -24,7 +24,7 @@ from watchmen_storage import ColumnNameLiteral, ComputedLiteral, ComputedLiteral
 	EntityCriteriaJoint, EntityCriteriaJointConjunction, EntityCriteriaOperator, EntityCriteriaStatement, Literal
 from watchmen_utilities import ArrayHelper, date_might_with_prefix, get_current_time_in_seconds, is_blank, is_date, \
 	is_decimal, is_time, move_date, translate_date_format_to_memory
-from .ask_from_memory import assert_parameter_count, create_ask_factor_value, parse_parameter_in_memory
+from .ask_from_memory import assert_parameter_count, create_ask_factor_value, parse_parameter_in_memory, create_ask_variable_value
 from .topic_utils import ask_topic_data_entity_helper
 from .utils import always_none, compute_date_diff, create_from_previous_trigger_data, \
 	create_get_from_variables_with_prefix, create_snowflake_generator, create_static_str, get_date_from_variables, \
@@ -273,8 +273,9 @@ class ParsedStorageTopicFactorParameter(ParsedStorageParameter):
 
 
 class ParsedStorageVariableParameter(ParsedStorageParameter):
-	parsedMemory: ParsedMemoryParameter = None
 	possibleTypes: List[PossibleParameterType] = []
+	askValue: Callable[[PipelineVariables, PrincipalService], Any] = None
+
 
 	def get_possible_types(self) -> List[PossibleParameterType]:
 		return self.possibleTypes
@@ -285,12 +286,12 @@ class ParsedStorageVariableParameter(ParsedStorageParameter):
 		if not allow_in_memory_variables:
 			raise DataKernelException(
 				f'Variable parameter[{parameter.dict()}] is not supported when in-memory variables is not allowed.')
-		self.parsedMemory = parse_parameter_in_memory(parameter, principal_service)
+		self.askValue = create_ask_variable_value(parameter)
 		# variable parameter type is determined at runtime from memory, use ANY_VALUE
 		self.possibleTypes = [PossibleParameterType.ANY_VALUE]
 
 	def run(self, variables: PipelineVariables, principal_service: PrincipalService) -> Any:
-		return self.parsedMemory.value(variables, principal_service)
+		return self.askValue(variables, principal_service)
 
 
 def parse_variable_to_value(
