@@ -10,7 +10,9 @@ CREATE TABLE audit_log
     method         VARCHAR(16),
     path           VARCHAR(512),
     query_string   VARCHAR(1024),
-    success        BOOLEAN,
+    -- integer rather than BOOLEAN: the engine is created with supports_native_boolean=False,
+    -- so boolean values are bound to postgresql as 0/1 and a real BOOLEAN column rejects them
+    success        SMALLINT,
     duration_ms    BIGINT,
     client_ip      VARCHAR(64),
     user_agent     VARCHAR(512),
