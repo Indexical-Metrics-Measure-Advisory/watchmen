@@ -2,7 +2,7 @@
 
 import logging
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from sqlalchemy import Engine
 
@@ -18,7 +18,10 @@ from .factor_type_resolver import FactorTypeResolver
 from .schema import OntologyQueryRequest, OntologyQueryResponse
 from .security_layer import OntologySecurityLayer
 from .space_scope import OntologySpaceScope
-from .sql_compiler import CompiledOntologyQuery, OntologySqlCompileError, OntologySqlCompiler
+from .query_plan import QueryPlan
+from .query_planner import OntologyQueryPlanner
+from .single_source_executor import SingleSourceExecutor
+from .sql_compiler import OntologySqlCompileError
 
 logger = logging.getLogger(__name__)
 
@@ -26,8 +29,7 @@ logger = logging.getLogger(__name__)
 class OntologyDataAccessService:
 	"""Configuration-driven data access gateway.
 
-	Responsibilities: load VirtualOntology -> compile SQL -> execute Postgres
-	query -> mask by role.
+	Responsibilities: load VirtualOntology -> plan query -> execute plan -> mask by role.
 	"""
 
 	def __init__(
@@ -37,12 +39,14 @@ class OntologyDataAccessService:
 			engine_provider: Optional[OntologyRdsEngineProvider] = None,
 			engine: Optional[Engine] = None,
 			topic_service: Optional[TopicService] = None,
+			query_planner: Optional[OntologyQueryPlanner] = None,
+			query_executor: Optional[SingleSourceExecutor] = None,
 	) -> None:
 		self.principal_service = principal_service
 		self.ontology_service = ontology_service
-		self.engine_provider = engine_provider
-		self.engine = engine
-		self.compiler = OntologySqlCompiler()
+		self.query_planner = query_planner or OntologyQueryPlanner()
+		self.query_executor = query_executor or SingleSourceExecutor(
+			principal_service, engine_provider=engine_provider, engine=engine)
 		# field-level masking by factor type / encrypt: falls back to the name
 		# heuristic when topic_service is not provided
 		self._factor_resolver = FactorTypeResolver(topic_service, principal_service)
@@ -53,24 +57,17 @@ class OntologyDataAccessService:
 	def query(self, ontology_id: str, request: OntologyQueryRequest) -> OntologyQueryResponse:
 		ontology = self._load_ontology(ontology_id)
 		self._prepare_request(ontology, request)
-
-		# resolve engine before compiling so that time-granularity expressions can be
-		# rendered for the target dialect; a missing virtual object falls back to the
-		# compiler's not-found error
-		virtual_object: Optional[VirtualObject] = next(
-			(obj for obj in ontology.virtualObjects or [] if obj.id == request.virtualObjectId), None)
-		engine = self._resolve_engine(virtual_object.datasourceId if virtual_object is not None else None)
-		dialect_name = engine.dialect.name if engine is not None else None
+		plan = self.query_planner.plan(ontology, request)
+		self._ensure_supported(plan)
 		try:
-			compiled = self.compiler.compile(ontology, request, dialect_name=dialect_name)
+			result = self.query_executor.execute(plan)
 		except OntologySqlCompileError as e:
 			self._log_compile_error(ontology_id, ontology, request, e)
 			raise_400(str(e))
 
-		rows = self._execute(compiled, engine)
-		rows = self.security.mask_rows(ontology, compiled.virtual_object, rows, self.principal_service)
+		rows = self.security.mask_rows(ontology, result.virtual_object, result.rows, self.principal_service)
 		return OntologyQueryResponse(
-			virtualObject=compiled.virtual_object.name or compiled.virtual_object.id,
+			virtualObject=result.virtual_object.name or result.virtual_object.id,
 			rows=rows,
 			total=None,
 		)
@@ -79,8 +76,10 @@ class OntologyDataAccessService:
 		"""Compile SQL only, do not execute. Used for debugging and verification in database-less environments."""
 		ontology = self._load_ontology(ontology_id)
 		self._prepare_request(ontology, request)
+		plan = self.query_planner.plan(ontology, request)
+		self._ensure_supported(plan)
 		try:
-			compiled = self.compiler.compile(ontology, request)
+			compiled = self.query_executor.compile(plan, resolve_dialect=False)
 		except OntologySqlCompileError as e:
 			self._log_compile_error(ontology_id, ontology, request, e)
 			raise_400(str(e))
@@ -89,6 +88,13 @@ class OntologyDataAccessService:
 			'sql': str(compiled.statement),
 			'labels': compiled.labels,
 		}
+
+	@staticmethod
+	def _ensure_supported(plan: QueryPlan) -> None:
+		if plan.is_federated:
+			raise_400(
+				f'Cross-data-source ontology query is not supported yet; '
+				f'data sources [{", ".join(plan.datasource_ids)}].')
 
 	def _load_ontology(self, ontology_id: str) -> VirtualOntology:
 		ontology = self.ontology_service.find_by_id(ontology_id)
@@ -238,21 +244,3 @@ class OntologyDataAccessService:
 			getattr(request, 'offset', None),
 			str(error),
 		)
-
-	def _resolve_engine(self, data_source_id: Optional[str]) -> Optional[Engine]:
-		if self.engine is not None:
-			return self.engine
-		if data_source_id is None:
-			# When no business data source is bound, only compile-preview is
-			# meaningful; query returns empty data.
-			return None
-		if self.engine_provider is None:
-			self.engine_provider = OntologyRdsEngineProvider(self.principal_service)
-		return self.engine_provider.get_engine(data_source_id)
-
-	def _execute(self, compiled: CompiledOntologyQuery, engine: Optional[Engine]) -> List[Dict[str, Any]]:
-		if engine is None:
-			return []
-		with engine.connect() as conn:
-			result = conn.execute(compiled.statement)
-			return [dict(row._mapping) for row in result.fetchall()]
