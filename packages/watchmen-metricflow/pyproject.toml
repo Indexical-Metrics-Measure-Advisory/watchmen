@@ -17,6 +17,12 @@ python-multipart = "^0.0.9"
 dbt-metricflow = {extras = ["postgres", "snowflake"], version = "^0.11.0"}
 dbt-postgres = "^1.9"
 fastapi-mcp = ">=0.4.0,<0.5.0"
+# mcp < 1.21.1 imports pydantic._internal._typing_extra.eval_type_backport, removed in pydantic 2.14;
+# fastapi-mcp 0.4.x only works against the mcp 1.x API
+mcp = ">=1.21.1,<2.0.0"
+# fastapi 0.168 brings uvicorn[standard] only through its own extras; keep the uvloop/httptools
+# runtime metricflow images had with fastapi 0.111
+uvicorn = {extras = ["standard"], version = ">=0.31.1"}
 apscheduler = "^3.11"
 watchmen-lineage = { path = "../watchmen-lineage", develop = true }
 watchmen-model = { path = "../watchmen-model", develop = true }
