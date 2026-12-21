@@ -1452,8 +1452,8 @@ export interface DimensionListResponse {
 }
 
 /**
- * Find common dimensions for a given metric name via MCP endpoint.
- * Backend: POST /watchmen/mcp/dimensions_by_metric
+ * Find common dimensions for a given metric name.
+ * Backend: GET /metricflow/dimensions_by_metric
  */
 export const findDimensionsByMetric = async (metricName: string): Promise<DimensionListResponse> => {
 	try {
@@ -1479,7 +1479,7 @@ export const findDimensionsByMetric = async (metricName: string): Promise<Dimens
 		}
 		return { dimensions: [], total: 0 };
 	} catch (error) {
-		console.warn("Failed to find dimensions by metric, using mock data:", error);
+		console.warn("Failed to find dimensions by metric, returning no dimensions:", error);
 		// return getMockDimensionsByMetric(metricName);
 		return { dimensions: [], total: 0 };
 	}

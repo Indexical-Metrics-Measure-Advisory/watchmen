@@ -412,6 +412,8 @@ const MetricDependencyTree: React.FC = () => {
 
       {breakdownMetric && (
         <DrillDownPanel
+          // keyed by metric: a fresh instance per metric, so no state of the previous one survives
+          key={breakdownMetric.id}
           isOpen={breakdownOpen}
           onClose={() => setBreakdownOpen(false)}
           metricId={breakdownMetric.id}

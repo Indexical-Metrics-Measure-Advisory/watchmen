@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { transformMetricFlowToChart } from '@/utils/biAnalysisUtils';
+import { buildDrillDownWhere, transformMetricFlowToChart } from '@/utils/biAnalysisUtils';
 import { isTimeDimensionByName } from '@/utils/dimensionQuery';
 import type { MetricFlowResponse } from '@/model/metricFlow';
 
@@ -159,5 +159,26 @@ describe('transformMetricFlowToChart', () => {
   it('returns empty rows for malformed payloads', () => {
     expect(transformMetricFlowToChart(null as unknown as MetricFlowResponse).rows).toEqual([]);
     expect(transformMetricFlowToChart({} as MetricFlowResponse).rows).toEqual([]);
+  });
+});
+
+describe('buildDrillDownWhere', () => {
+  it('emits MetricFlow template conditions and keeps labels quoted', () => {
+    expect(buildDrillDownWhere([
+      { dimension: 'distribution_channel', value: 'Bancassurance' },
+      { dimension: 'policy_year_num', value: '3' },
+    ])).toBe(
+      "{{ Dimension('distribution_channel') }} = 'Bancassurance' " +
+      "AND {{ Dimension('policy_year_num') }} = '3'",
+    );
+  });
+
+  it('escapes quotes and skips blank filters', () => {
+    expect(buildDrillDownWhere([
+      { dimension: ' branch_name ', value: "O'Brien" },
+      { dimension: '   ', value: 'x' },
+      { dimension: 'branch_name', value: '' },
+    ])).toBe("{{ Dimension('branch_name') }} = 'O''Brien'");
+    expect(buildDrillDownWhere([])).toBeUndefined();
   });
 });

@@ -240,3 +240,22 @@ export const buildGlobalWhere = (filters: Record<string, string>): string | unde
     .map(([k, v]) => `${k} = '${v.replace(/'/g, "''")}'`);
   return parts.length > 0 ? parts.join(' AND ') : undefined;
 };
+
+export interface DrillDownWhereFilter {
+  dimension: string;
+  value: string;
+}
+
+/**
+ * Where clause for drill-down filters. Unlike buildGlobalWhere it emits the
+ * MetricFlow template syntax, because the direct bypass rejects bare
+ * `dim = 'value'` conditions. Values stay quoted: they are dimension labels,
+ * even when they look numeric.
+ */
+export const buildDrillDownWhere = (filters: DrillDownWhereFilter[]): string | undefined => {
+  const parts = filters
+    .map(({ dimension, value }) => [dimension.trim(), value.trim()] as const)
+    .filter(([dimension, value]) => dimension.length > 0 && value.length > 0)
+    .map(([dimension, value]) => `{{ Dimension('${dimension.replace(/'/g, "''")}') }} = '${value.replace(/'/g, "''")}'`);
+  return parts.length > 0 ? parts.join(' AND ') : undefined;
+};

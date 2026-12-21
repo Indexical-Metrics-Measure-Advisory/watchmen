@@ -6,12 +6,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Loader2, TrendingDown, TrendingUp, Filter, X, BarChart3 } from 'lucide-react';
+import { Loader2, TrendingDown, TrendingUp, Filter, X, BarChart3, AlertCircle } from 'lucide-react';
 import { MetricDimension } from '@/model/analysis';
-import { DrillDownResponse, DrillDownFilter } from '@/services/drillDownService';
 import { findDimensionsByMetric } from '@/services/metricsManagementService';
 import { metricsService } from '@/services/metricsService';
-import { transformMetricFlowToChartData, buildGlobalWhere } from '@/utils/biAnalysisUtils';
+import { transformMetricFlowToChartData, buildDrillDownWhere } from '@/utils/biAnalysisUtils';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell } from 'recharts';
 
 interface DrillDownPanelProps {
@@ -22,7 +21,26 @@ interface DrillDownPanelProps {
   onDrillDown?: (dimension: string, value: string) => void;
 }
 
+export interface DrillDownFilter {
+  dimension: string;
+  value: string;
+  operator?: 'equals' | 'contains' | 'greater_than' | 'less_than';
+}
+
+export interface DrillDownResponse {
+  dimension: string;
+  data: Array<{
+    name: string;
+    value: number;
+    percentage: number;
+    [key: string]: unknown;
+  }>;
+  totalCount: number;
+  hasMore: boolean;
+}
+
 const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884D8', '#82CA9D'];
+const DRILL_DOWN_LIMIT = 15;
 
 export const DrillDownPanel: React.FC<DrillDownPanelProps> = ({
   metricId,
@@ -36,82 +54,118 @@ export const DrillDownPanel: React.FC<DrillDownPanelProps> = ({
   const [drillDownData, setDrillDownData] = useState<DrillDownResponse | null>(null);
   const [appliedFilters, setAppliedFilters] = useState<DrillDownFilter[]>([]);
   const [loading, setLoading] = useState(false);
-  const [dimensionsLoading, setDimensionsLoading] = useState(false);
+  // starts true: the first frame would otherwise flash an empty state before the effect below runs
+  const [dimensionsLoading, setDimensionsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [chartType, setChartType] = useState<'bar' | 'pie'>('bar');
 
-  // Load available dimensions when panel opens
+  // Load available dimensions when the panel opens. The panel stays mounted
+  // between opens, so everything fetched for the previous target is dropped
+  // first: when both metrics share the same first dimension, the selection
+  // does not change and the chart below would never be re-queried, leaving the
+  // previous metric's data on screen.
   useEffect(() => {
-    if (isOpen && metricId) {
-      loadDimensions();
+    if (!isOpen || !metricId) {
+      return;
     }
+
+    setDimensions([]);
+    setSelectedDimension('');
+    setAppliedFilters([]);
+    setDrillDownData(null);
+    setLoadError(null);
+    setLoading(false);
+
+    let cancelled = false;
+    setDimensionsLoading(true);
+    findDimensionsByMetric(metricId)
+      .then(response => {
+        if (cancelled) {
+          return;
+        }
+        const dims = response.dimensions || [];
+        setDimensions(dims);
+        if (dims.length > 0) {
+          setSelectedDimension(dims[0].qualified_name || dims[0].name);
+        }
+      })
+      .catch(error => {
+        console.error('Error loading dimensions:', error);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setDimensionsLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, metricId]);
 
-  // Load drill-down data when dimension is selected
+  // Load drill-down data when the dimension or the filters change
   useEffect(() => {
-    if (selectedDimension) {
-      loadDrillDownData();
+    if (!selectedDimension) {
+      return;
     }
-  }, [selectedDimension, appliedFilters]);
 
-  const loadDimensions = async () => {
-    setDimensionsLoading(true);
-    try {
-      const response = await findDimensionsByMetric(metricId);
-      const dims = response.dimensions || [];
-      setDimensions(dims);
-      if (dims.length > 0) {
-        setSelectedDimension(dims[0].qualified_name || dims[0].name);
+    // a superseded request (dimension switched mid-flight, panel closed) must not write state
+    let cancelled = false;
+    const loadDrillDownData = async () => {
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const where = buildDrillDownWhere(appliedFilters);
+
+        const response = await metricsService.getMetricValue({
+          metric: metricId,
+          group_by: [selectedDimension],
+          where: where,
+          limit: DRILL_DOWN_LIMIT
+        });
+        if (cancelled) {
+          return;
+        }
+
+        const chartData = transformMetricFlowToChartData(response);
+
+        // Calculate total for percentages
+        const total = chartData.reduce((sum, item) => sum + (Number(item.value) || 0), 0);
+
+        const formattedData = chartData.map(item => {
+          // time dimensions are keyed `date` instead of `name` (see transformMetricFlowToChart)
+          const label = item.name ?? item.date;
+          return {
+            name: label ? String(label) : 'Unknown',
+            value: Number(item.value) || 0,
+            percentage: total > 0 ? ((Number(item.value) || 0) / total * 100) : 0
+          };
+        });
+
+        setDrillDownData({
+          dimension: selectedDimension,
+          data: formattedData,
+          totalCount: formattedData.length,
+          hasMore: formattedData.length >= DRILL_DOWN_LIMIT
+        });
+      } catch (error) {
+        console.error('Error loading drill-down data:', error);
+        if (!cancelled) {
+          setLoadError(error instanceof Error ? error.message : String(error));
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
-    } catch (error) {
-      console.error('Error loading dimensions:', error);
-    } finally {
-      setDimensionsLoading(false);
-    }
-  };
+    };
 
-  const loadDrillDownData = async () => {
-    if (!selectedDimension) return;
-    
-    setLoading(true);
-    try {
-      // Map appliedFilters to Record<string, string> for buildGlobalWhere
-      const filterMap: Record<string, string> = {};
-      appliedFilters.forEach(f => {
-        filterMap[f.dimension] = f.value;
-      });
+    loadDrillDownData();
 
-      const where = buildGlobalWhere(filterMap);
-
-      const response = await metricsService.getMetricValue({
-        metric: metricId,
-        group_by: [selectedDimension],
-        where: where,
-        limit: 15
-      });
-
-      const chartData = transformMetricFlowToChartData(response);
-      
-      // Calculate total for percentages
-      const total = chartData.reduce((sum, item) => sum + (Number(item.value) || 0), 0);
-      
-      const formattedData = chartData.map(item => ({
-        name: String(item.name || 'Unknown'),
-        value: Number(item.value) || 0,
-        percentage: total > 0 ? ((Number(item.value) || 0) / total * 100) : 0
-      }));
-
-      setDrillDownData({
-        dimension: selectedDimension,
-        data: formattedData,
-        totalCount: formattedData.length,
-        hasMore: false
-      });
-    } catch (error) {
-      console.error('Error loading drill-down data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+    return () => {
+      cancelled = true;
+    };
+  }, [metricId, selectedDimension, appliedFilters]);
 
   const handleDimensionChange = (dimension: string) => {
     setSelectedDimension(dimension);
@@ -155,7 +209,7 @@ export const DrillDownPanel: React.FC<DrillDownPanelProps> = ({
               cx="50%"
               cy="50%"
               labelLine={false}
-              label={({ name, percentage }) => `${name}: ${percentage}%`}
+              label={({ name, percentage }) => `${name}: ${Number(percentage).toFixed(1)}%`}
               outerRadius={80}
               fill="#8884d8"
               dataKey="value"
@@ -291,7 +345,7 @@ export const DrillDownPanel: React.FC<DrillDownPanelProps> = ({
           )}
 
           {/* Chart and Data */}
-          {!loading && !dimensionsLoading && drillDownData && (
+          {!loading && !dimensionsLoading && !loadError && drillDownData && drillDownData.data.length > 0 && (
             <div className="space-y-4">
               {/* Chart */}
               <div className="bg-gray-50 rounded-lg p-4">
@@ -344,11 +398,25 @@ export const DrillDownPanel: React.FC<DrillDownPanelProps> = ({
             </div>
           )}
 
-          {/* No Data State */}
-          {!loading && !dimensionsLoading && !drillDownData && selectedDimension && (
+          {/* Error State */}
+          {!loading && !dimensionsLoading && loadError && (
+            <div className="text-center py-8 text-red-500">
+              <AlertCircle className="h-12 w-12 mx-auto mb-2 opacity-50" />
+              <p>Failed to load drill-down data</p>
+              <p className="text-xs mt-1 text-muted-foreground">{loadError}</p>
+            </div>
+          )}
+
+          {/* No Data State: the metric has no dimensions, or the selected one returned no rows */}
+          {!loading && !dimensionsLoading && !loadError
+            && (!selectedDimension || drillDownData?.data.length === 0) && (
             <div className="text-center py-8 text-gray-500">
               <BarChart3 className="h-12 w-12 mx-auto mb-2 opacity-50" />
-              <p>No drill-down data available for this dimension</p>
+              <p>
+                {selectedDimension
+                  ? 'No drill-down data available for this dimension'
+                  : 'No dimensions available for this metric'}
+              </p>
             </div>
           )}
         </CardContent>
