@@ -244,18 +244,87 @@ export const buildGlobalWhere = (filters: Record<string, string>): string | unde
 export interface DrillDownWhereFilter {
   dimension: string;
   value: string;
+  /** Grain of a time dimension filter (day / week / month / quarter / year); absent for categorical dimensions */
+  grain?: string;
 }
+
+const escapeLiteral = (raw: string) => raw.trim().replace(/'/g, "''");
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MONTHS_PER_GRAIN: Record<string, number> = { month: 1, quarter: 3, year: 12 };
+const BUCKET_KEY_PATTERN: Record<string, RegExp> = {
+  month: /^(\d{4})-(\d{2})$/,
+  week: /^(\d{4})-(\d{2})$/,
+  quarter: /^(\d{4})-Q([1-4])$/,
+  year: /^(\d{4})$/
+};
+
+const isoDate = (timestamp: number) => new Date(timestamp).toISOString().slice(0, 10);
+
+const addMonths = (timestamp: number, months: number) => {
+  const date = new Date(timestamp);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, date.getUTCDate());
+};
+
+const daysBetween = (start: number, end: number) =>
+  Array.from({ length: Math.round((end - start) / DAY_MS) }, (_, index) => isoDate(start + index * DAY_MS));
+
+// Monday of an ISO week: week 1 is the week holding January 4th, and 1970-01-01 was a Thursday
+const isoWeekStart = (isoYear: number, week: number) => {
+  const january4th = Date.UTC(isoYear, 0, 4);
+  const weekday = (Math.floor(january4th / DAY_MS) + 3) % 7;
+  return january4th - weekday * DAY_MS + (week - 1) * 7 * DAY_MS;
+};
+
+/**
+ * Calendar days of one time bucket, so that a period can filter the raw date
+ * column. Labels are the bucket keys of the direct bypass (`2026-10-31`,
+ * `2026-44`, `2026-10`, `2026-Q4`, `2026`); a bare date on a coarser grain is
+ * read as the first day of the bucket, which is how the dbt path labels
+ * buckets. Returns null for a label that does not match the grain.
+ */
+export const timeBucketDays = (value: string, grain: string): string[] | null => {
+  const text = value.trim();
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (date) {
+    const start = Date.UTC(Number(date[1]), Number(date[2]) - 1, Number(date[3]));
+    if (grain === 'day') return [text];
+    if (grain === 'week') return daysBetween(start, start + 7 * DAY_MS);
+    const months = MONTHS_PER_GRAIN[grain];
+    return months ? daysBetween(start, addMonths(start, months)) : null;
+  }
+
+  const key = BUCKET_KEY_PATTERN[grain]?.exec(text);
+  if (!key) return null;
+  const year = Number(key[1]);
+  if (grain === 'week') {
+    const start = isoWeekStart(year, Number(key[2]));
+    return daysBetween(start, start + 7 * DAY_MS);
+  }
+  const start = grain === 'year' ? Date.UTC(year, 0, 1) : Date.UTC(year, (Number(key[2]) - 1) * MONTHS_PER_GRAIN[grain], 1);
+  return daysBetween(start, addMonths(start, MONTHS_PER_GRAIN[grain]));
+};
 
 /**
  * Where clause for drill-down filters. Unlike buildGlobalWhere it emits the
  * MetricFlow template syntax, because the direct bypass rejects bare
  * `dim = 'value'` conditions. Values stay quoted: they are dimension labels,
  * even when they look numeric.
+ *
+ * A filter on a time bucket is expanded into the days of that period: the
+ * direct bypass drops the grain of a `dim__month` reference (and fails on the
+ * resulting comparison) and allows a single condition per dimension, so a
+ * date range cannot express the period.
  */
 export const buildDrillDownWhere = (filters: DrillDownWhereFilter[]): string | undefined => {
   const parts = filters
-    .map(({ dimension, value }) => [dimension.trim(), value.trim()] as const)
-    .filter(([dimension, value]) => dimension.length > 0 && value.length > 0)
-    .map(([dimension, value]) => `{{ Dimension('${dimension.replace(/'/g, "''")}') }} = '${value.replace(/'/g, "''")}'`);
+    .filter(({ dimension, value }) => dimension.trim().length > 0 && value.trim().length > 0)
+    .map(({ dimension, value, grain }) => {
+      const reference = `{{ Dimension('${escapeLiteral(dimension)}') }}`;
+      const days = grain ? timeBucketDays(value, grain) : null;
+      if (!days) return `${reference} = '${escapeLiteral(value)}'`;
+      if (days.length === 1) return `${reference} = '${days[0]}'`;
+      return `${reference} IN (${days.map(day => `'${day}'`).join(', ')})`;
+    });
   return parts.length > 0 ? parts.join(' AND ') : undefined;
 };

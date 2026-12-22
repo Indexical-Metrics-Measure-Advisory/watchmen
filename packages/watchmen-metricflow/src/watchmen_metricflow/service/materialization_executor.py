@@ -144,6 +144,7 @@ async def execute_metric_query(
 		direct_result = await try_direct_metric_query(request, principal_service, decline_reasons)
 	except Exception as e:
 		logger.warning(f'Materialization [{materialization.materializationId}] direct query failed: {e}')
+		decline_reasons.append(f'direct query failed: {e}')
 
 	if direct_result is not None:
 		response = direct_result

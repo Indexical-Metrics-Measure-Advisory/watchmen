@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildDrillDownWhere, transformMetricFlowToChart } from '@/utils/biAnalysisUtils';
+import { buildDrillDownWhere, timeBucketDays, transformMetricFlowToChart } from '@/utils/biAnalysisUtils';
 import { isTimeDimensionByName } from '@/utils/dimensionQuery';
 import type { MetricFlowResponse } from '@/model/metricFlow';
 
@@ -180,5 +180,60 @@ describe('buildDrillDownWhere', () => {
       { dimension: 'branch_name', value: '' },
     ])).toBe("{{ Dimension('branch_name') }} = 'O''Brien'");
     expect(buildDrillDownWhere([])).toBeUndefined();
+  });
+
+  it('expands a time bucket into the days of that period', () => {
+    expect(buildDrillDownWhere([{ dimension: 'issue_date', value: '2026-10-31', grain: 'day' }]))
+      .toBe("{{ Dimension('issue_date') }} = '2026-10-31'");
+    expect(buildDrillDownWhere([{ dimension: 'issue_date', value: '2026-44', grain: 'week' }]))
+      .toBe("{{ Dimension('issue_date') }} IN ('2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29', " +
+        "'2026-10-30', '2026-10-31', '2026-11-01')");
+    expect(buildDrillDownWhere([{ dimension: 'issue_date', value: '2026-10', grain: 'month' }]))
+      .toMatch(/^\{\{ Dimension\('issue_date'\) \}\} IN \('2026-10-01', .*'2026-10-31'\)$/);
+    // combines with an ordinary filter like any other level
+    expect(buildDrillDownWhere([
+      { dimension: 'distribution_channel', value: 'Direct' },
+      { dimension: 'issue_date', value: '2026-Q4', grain: 'quarter' },
+    ]).startsWith("{{ Dimension('distribution_channel') }} = 'Direct' AND {{ Dimension('issue_date') }} IN ('2026-10-01'"))
+      .toBe(true);
+  });
+
+  it('falls back to the raw label when it does not match the grain', () => {
+    expect(buildDrillDownWhere([{ dimension: 'issue_date', value: 'Oct', grain: 'month' }]))
+      .toBe("{{ Dimension('issue_date') }} = 'Oct'");
+    expect(buildDrillDownWhere([{ dimension: 'issue_date', value: '2026-10', grain: 'fortnight' }]))
+      .toBe("{{ Dimension('issue_date') }} = '2026-10'");
+  });
+});
+
+describe('timeBucketDays', () => {
+  const firstAndCount = (value: string, grain: string) => {
+    const days = timeBucketDays(value, grain);
+    return days ? [days[0], days[days.length - 1], days.length] : null;
+  };
+
+  it('resolves the bucket keys of the direct bypass', () => {
+    expect(timeBucketDays('2026-10-31', 'day')).toEqual(['2026-10-31']);
+    expect(firstAndCount('2026-44', 'week')).toEqual(['2026-10-26', '2026-11-01', 7]);
+    // ISO week 1 of 2026 starts in the previous calendar year
+    expect(firstAndCount('2026-01', 'week')).toEqual(['2025-12-29', '2026-01-04', 7]);
+    expect(firstAndCount('2026-10', 'month')).toEqual(['2026-10-01', '2026-10-31', 31]);
+    expect(firstAndCount('2024-02', 'month')).toEqual(['2024-02-01', '2024-02-29', 29]);
+    expect(firstAndCount('2026-Q4', 'quarter')).toEqual(['2026-10-01', '2026-12-31', 92]);
+    expect(firstAndCount('2026', 'year')).toEqual(['2026-01-01', '2026-12-31', 365]);
+    expect(firstAndCount('2024', 'year')).toEqual(['2024-01-01', '2024-12-31', 366]);
+  });
+
+  it('reads a bare date on a coarser grain as the first day of the bucket', () => {
+    expect(firstAndCount('2026-10-26', 'week')).toEqual(['2026-10-26', '2026-11-01', 7]);
+    expect(firstAndCount('2026-10-01', 'month')).toEqual(['2026-10-01', '2026-10-31', 31]);
+    expect(firstAndCount('2026-10-01', 'quarter')).toEqual(['2026-10-01', '2026-12-31', 92]);
+    expect(firstAndCount('2026-01-01', 'year')).toEqual(['2026-01-01', '2026-12-31', 365]);
+  });
+
+  it('returns null for a label that does not match the grain', () => {
+    expect(timeBucketDays('2026-10', 'day')).toBeNull();
+    expect(timeBucketDays('Oct', 'month')).toBeNull();
+    expect(timeBucketDays('2026-10', 'fortnight')).toBeNull();
   });
 });

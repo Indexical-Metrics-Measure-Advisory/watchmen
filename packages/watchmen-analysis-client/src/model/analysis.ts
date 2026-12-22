@@ -45,6 +45,8 @@ export interface MetricDimension {
   importance?: number;
   metricId?: string;
   dimensionType?: DimensionType;
+  /** Type as reported by the metricflow dimensions API (`TIME`, `CATEGORICAL`, ...) */
+  type?: string;
 }
 
 export interface AnalysisMetric {
