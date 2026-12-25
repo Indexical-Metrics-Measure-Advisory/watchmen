@@ -69,7 +69,7 @@ class BatchKafkaSender:
 
     def send_chunk_sync(self, shard_id: int, config_id: int, table_name: str,
                         chunk_index: int, keys: List[Tuple], shard_type: int,
-                        tenant_id: str, flush_timeout: int = 30) -> bool:
+                        tenant_id: str, flush_timeout: int = 30, pipeline_id: str=None) -> bool:
         """
         Block until ack or timeout/failure.
         return True: confirmed write; False: failed or timeout.
@@ -88,7 +88,8 @@ class BatchKafkaSender:
             "chunk_index": chunk_index,
             "keys": keys,
             "shard_type": shard_type,
-            "tenant_id": tenant_id
+            "tenant_id": tenant_id,
+            "pipeline_id": pipeline_id
         }
         try:
             value_bytes = serialize_to_json(payload).encode("utf-8")

@@ -14,6 +14,7 @@ from watchmen_collector_kernel.service import try_lock_nowait, unlock
 from watchmen_collector_kernel.service.lock_helper import get_resource_lock
 from watchmen_collector_kernel.storage import get_competitive_lock_service
 from watchmen_collector_surface.settings import ask_table_extract_wait
+from watchmen_data_kernel.meta import TopicService
 from watchmen_meta.common import ask_super_admin, ask_snowflake_generator, ask_meta_storage
 from .batch_kafka_config import get_collector_batch_kafka_config_service
 
@@ -69,7 +70,75 @@ class BatchChunkProducer:
     def is_finished(shard: BatchDataShard) -> bool:
         return shard.status == 2
     
-    def process_shard(self, shard: BatchDataShard) -> Optional[Tuple]:
+    
+    def process_pipeline_shard(self, shard: BatchDataShard) -> Optional[Tuple]:
+        shard_id = shard.shardId
+        table_name = shard.tableName
+        shard_end = shard.endId
+        
+        progress: Dict[str, Any] = shard.chunkProgress or {
+            "completed": [],
+            "next_cursor": shard.startId
+        }
+        
+        next_cursor: Tuple = tuple(progress["next_cursor"]) if progress["next_cursor"] is not None else None
+        chunk_index = len(progress["completed"])
+        
+        topic = TopicService(fake_tenant_admin(shard.tenantId)).find_by_id(str(shard.configId))
+        batch_storage = get_batch_storage_by_data_source_id(topic.dataSourceId, fake_tenant_admin(shard.tenantId))
+        schema = get_schema_by_data_source_id(topic.dataSourceId, fake_tenant_admin(shard.tenantId))
+        
+        try:
+            while True:
+                key_batch, _next_cursor = batch_storage.fetch_keys_in_shard(
+                    start_cursor=next_cursor,
+                    end_cursor=shard_end,
+                    table_name=shard.tableName,
+                    pk_columns=["id_"],
+                    chunk_size=5,
+                    schema=schema
+                )
+                if not key_batch:
+                    logger.info("shard %d: all keys consumed, done", shard_id)
+                    shard.status = 2
+                    self.data_shard_service.update_shard(shard)
+                    return next_cursor
+                
+                ack_ok = self.kafka_sender.send_chunk_sync(
+                    shard_id=shard_id,
+                    config_id=shard.configId,
+                    table_name=table_name,
+                    chunk_index=chunk_index,
+                    keys=key_batch,
+                    shard_type=shard.type,
+                    tenant_id=shard.tenantId,
+                    pipeline_id=shard.result["pipeline_id"]
+                )
+                if not ack_ok:
+                    logger.error("shard %d chunk %d: kafka ack not received, stop", shard_id, chunk_index)
+                    return None
+                
+                last_cursor = key_batch[-1]
+                progress["completed"].append({
+                    "idx": chunk_index,
+                    "last_cursor": list(last_cursor)
+                })
+                progress["next_cursor"] = list(last_cursor)
+                shard.chunkProgress = progress
+                self.data_shard_service.update_shard(shard)
+                logger.info(
+                    "shard %d chunk %d ack confirmed, progress saved, last_cursor=%s",
+                    shard_id, chunk_index, last_cursor
+                )
+                
+                next_cursor = last_cursor
+                chunk_index += 1
+        except Exception as e:
+            logger.exception("shard %d processing failed", shard_id)
+            return None
+    
+    
+    def process_loading_shard(self, shard: BatchDataShard) -> Optional[Tuple]:
         shard_id = shard.shardId
         table_name = shard.tableName
         shard_end = shard.endId
@@ -133,7 +202,12 @@ class BatchChunkProducer:
         except Exception as e:
             logger.exception("shard %d processing failed", shard_id)
             return None
-
+    
+    def process_shard(self, shard: BatchDataShard) -> Optional[Tuple]:
+        if shard.type == 1:
+            self.process_loading_shard(shard)
+        if shard.type == 2:
+            self.process_pipeline_shard(shard)
             
     def produce_chunk(self):
         unfinished_shards = self.data_shard_service.find_unfinished()

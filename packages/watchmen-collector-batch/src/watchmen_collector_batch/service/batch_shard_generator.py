@@ -1,4 +1,4 @@
-from typing import Optional, List, Tuple
+from typing import Optional, List, Tuple, Dict
 
 from watchmen_auth import PrincipalService
 from watchmen_collector_batch.database.batch_storage_spi import BatchStorageSPI
@@ -63,7 +63,7 @@ class BatchShardGenerator:
             return last_shard[0].endId
         return None
     
-    def generate_shard(self):
+    def generate_shard(self, result: Dict = None):
         self._current_start = self._load_last_shard_cursor()
         while True:
             # fetch the next shard boundary
@@ -90,7 +90,7 @@ class BatchShardGenerator:
                 chunkProgress=None,
                 type=self.type,
                 status=0,
-                result=None,
+                result=result,
                 tenantId=self.principal_service.tenantId
             )
             

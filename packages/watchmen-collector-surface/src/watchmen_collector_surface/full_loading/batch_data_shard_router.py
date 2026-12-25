@@ -57,12 +57,12 @@ async def create_collector_batch_table_config(
         ask_meta_storage(),
         ask_snowflake_generator(),
         principal_service,
-        int(pipeline_id),
-        topic.topicId,
+        int(topic.topicId),
+        "topic_"+topic.name,
         schema,
         ["id_"],
         10,
         batch_storage,
         2
     )
-    generator.generate_shard()
+    generator.generate_shard({"pipeline_id": pipeline_id})
