@@ -1,6 +1,6 @@
 from typing import Optional, List
 
-from watchmen_collector_batch.model.semantic_pipeline import SemanticPipeline, SemanticAction, \
+from watchmen_collector_batch.model.batch_semantic_pipeline import SemanticPipeline, SemanticAction, \
     SemanticSource, SemanticTopicFieldMapping, SemanticConstantFieldMapping, \
     SemanticVariableFieldMapping, SemanticFieldMapping
 from watchmen_model.admin import Pipeline, WriteTopicActionType, MappingFactor, SystemActionType, \

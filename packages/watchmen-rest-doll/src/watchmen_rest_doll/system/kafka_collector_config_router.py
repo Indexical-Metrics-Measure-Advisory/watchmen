@@ -9,7 +9,7 @@ from watchmen_model.admin import UserRole
 from watchmen_model.common import DataPage, KafkaCollectorConfigId, Pageable
 from watchmen_model.system import KafkaCollectorConfig
 from watchmen_rest import get_any_admin_principal, get_super_admin_principal
-from watchmen_rest.util import raise_400, raise_403, raise_404
+from watchmen_rest.util import raise_400, raise_403, raise_404, validate_tenant_id
 from watchmen_rest_doll.doll import ask_tuple_delete_enabled
 from watchmen_rest_doll.util import trans, trans_readonly
 from watchmen_utilities import is_blank
@@ -45,11 +45,12 @@ async def load_kafka_collector_config_by_id(
 	return trans_readonly(kafka_collector_config_service, action)
 
 
-@router.post('/kafka_collector_config', tags=[UserRole.SUPER_ADMIN], response_model=None)
+@router.post('/kafka_collector_config', tags=[UserRole.ADMIN, UserRole.SUPER_ADMIN], response_model=None)
 async def save_kafka_collector_config(
 		config: KafkaCollectorConfig,
-		principal_service: PrincipalService = Depends(get_super_admin_principal)
+		principal_service: PrincipalService = Depends(get_any_admin_principal)
 ) -> KafkaCollectorConfig:
+	validate_tenant_id(config, principal_service)
 	kafka_collector_config_service = get_kafka_collector_config_service(principal_service)
 
 	# noinspection DuplicatedCode

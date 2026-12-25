@@ -1,5 +1,6 @@
 from apscheduler.schedulers.background import BackgroundScheduler
 
+from watchmen_collector_batch.service import BatchChunkProducer, BatchChunkConsumer
 from .settings import ask_s3_connector_settings
 from watchmen_collector_surface.cdc.monitor_event import CollectorEventListener
 from watchmen_collector_surface.cdc.post_json import PostJsonService
@@ -31,6 +32,10 @@ class JobScheduler:
 
 	def init_s3_connector_job(self):
 		S3Connector(ask_s3_connector_settings()).create_job(self.scheduler)
+	
+	def init_batch_collector(self):
+		BatchChunkProducer().create_thread(self.scheduler)
+		BatchChunkConsumer().start()
 
 	def start(self):
 		self.scheduler.start()

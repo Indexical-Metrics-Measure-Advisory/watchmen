@@ -11,7 +11,7 @@ CREATE TABLE collector_semantic_pipelines
     created_by           VARCHAR(50)  NOT NULL,
     last_modified_at     TIMESTAMP    NOT NULL,
     last_modified_by     VARCHAR(50)  NOT NULL,
-    version              DECIMAL(20),
+    version              INTEGER,
     CONSTRAINT pk_collector_semantic_pipelines PRIMARY KEY (pipeline_id)
 );
 CREATE INDEX i_collector_semantic_pipelines_1 ON collector_semantic_pipelines (name);

@@ -1,7 +1,7 @@
 from typing import List, Optional
 
 from watchmen_auth import PrincipalService
-from watchmen_collector_batch.model.semantic_pipeline import SemanticPipeline, SemanticAction
+from watchmen_collector_batch.model.batch_semantic_pipeline import SemanticPipeline, SemanticAction
 from watchmen_meta.common import TupleService, TupleShaper
 from watchmen_model.admin import Pipeline
 from watchmen_model.common import PipelineId
@@ -11,7 +11,7 @@ from watchmen_storage import EntityRow, \
 from watchmen_utilities import ArrayHelper
 
 
-class CollectorSemanticPipelinesShaper(EntityShaper):
+class CollectorBatchSemanticPipelinesShaper(EntityShaper):
 
 	def serialize(self, semantic_pipeline: SemanticPipeline) -> EntityRow:
 		return TupleShaper.serialize_tenant_based(semantic_pipeline, {
@@ -33,8 +33,8 @@ class CollectorSemanticPipelinesShaper(EntityShaper):
 		))
 
 
-COLLECTOR_SEMANTIC_PIPELINE_ENTITY_NAME = 'collector_semantic_pipelines'
-COLLECTOR_SEMANTIC_PIPELINE_ENTITY_SHAPER = CollectorSemanticPipelinesShaper()
+COLLECTOR_SEMANTIC_PIPELINE_ENTITY_NAME = 'collector_batch_semantic_pipelines'
+COLLECTOR_SEMANTIC_PIPELINE_ENTITY_SHAPER = CollectorBatchSemanticPipelinesShaper()
 
 
 class CollectorSemanticPipelineService(TupleService):

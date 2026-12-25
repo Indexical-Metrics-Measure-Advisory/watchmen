@@ -566,8 +566,8 @@ table_change_data_json_history = Table(
     create_int('module_trigger_id', False), create_int('event_trigger_id', False),
     create_tenant_id(), *create_tuple_audit_columns()
 )
-table_collector_semantic_pipelines = Table(
-    'collector_semantic_pipelines', meta_data,
+table_collector_batch_semantic_pipelines = Table(
+    'collector_batch_semantic_pipelines', meta_data,
     create_pk('pipeline_id'),
     create_tuple_id_column('topic_id', False),
     create_str('name', 50, False),
@@ -578,7 +578,8 @@ table_collector_semantic_pipelines = Table(
 table_collector_batch_table_config = Table(
     'collector_batch_table_config', meta_data,
     create_pk('config_id'),
-    create_str('source_table_name', 100), create_str('target_table_name', 100),
+    create_str('source_table_name', 100),create_str('source_datasource_id', 100),
+    create_str('target_table_name', 100),create_str('target_datasource_id', 100),
     create_json('fields_mapping'),
     create_json('primary_key'),
     create_str('action_type', 100),
@@ -600,6 +601,21 @@ table_collector_batch_config_log = Table(
 table_collector_batch_data_shard = Table(
     'collector_batch_data_shard', meta_data,
     create_pk('shard_id'),
+    create_int('config_id'),
+    create_str('name', 100, False),
+    create_str('table_name', 100, False),
+    create_int('status'),
+    create_json('result'),
+    create_int('type'),
+    create_tuple_id_column('start_id', False), create_tuple_id_column('end_id', False),
+    create_int('total_rows'),
+    create_json('chunk_progress'),
+    create_tenant_id(), *create_tuple_audit_columns()
+)
+table_collector_batch_worker_log = Table(
+    'collector_batch_worker_log', meta_data,
+    create_pk('log_id'),
+    create_int('table_trigger_id', False),
     create_str('name', 100, False),
     create_str('table_name', 100, False),
     create_int('status'),
@@ -1220,7 +1236,7 @@ tables: Dict[str, Table] = {
     'change_data_record_history': table_change_data_record_history,
     'change_data_json': table_change_data_json,
     'change_data_json_history': table_change_data_json_history,
-    'collector_semantic_pipelines': table_collector_semantic_pipelines,
+    'collector_batch_semantic_pipelines': table_collector_batch_semantic_pipelines,
     'collector_batch_table_config': table_collector_batch_table_config,
     'collector_batch_config_log': table_collector_batch_config_log,
     'collector_batch_data_shard': table_collector_batch_data_shard,

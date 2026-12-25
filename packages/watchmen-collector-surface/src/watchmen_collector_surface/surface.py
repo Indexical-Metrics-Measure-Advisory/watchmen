@@ -33,6 +33,9 @@ class CollectorSurface:
 	def init_cache_update(self, scheduler: JobScheduler) -> None:
 		if ask_collector_cache_heart_beat_enabled():
 			scheduler.init_collector_cache_update()
+	
+	def init_batch_collector(self, scheduler: JobScheduler) -> None:
+		scheduler.init_batch_collector()
 
 	def init(self) -> None:
 		job_scheduler = ask_job_scheduler()
@@ -41,6 +44,7 @@ class CollectorSurface:
 		self.init_collector(job_scheduler)
 		self.init_s3_connector(job_scheduler)
 		self.init_cache_update(job_scheduler)
+		self.init_batch_collector(job_scheduler)
 		job_scheduler.start()
 
 

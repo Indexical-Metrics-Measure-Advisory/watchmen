@@ -33,3 +33,8 @@ class PipelinesDispatcher:
 		# next context is ready, pop it
 		self.contexts = self.contexts[1:]
 		return context
+	
+	def start_single(self, handle_monitor_log: Callable[[PipelineMonitorLog, bool], None]) -> None:
+		context = self.next_context()
+		if context:
+			context.start(self.storages, handle_monitor_log)

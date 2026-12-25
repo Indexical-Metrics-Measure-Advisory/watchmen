@@ -5,7 +5,7 @@ from .datetime_helper import date_might_with_prefix, DateTimeConstants, DateTime
 	month_diff, move_date, move_date_or_time, move_day_of_month, move_hour, move_minute, move_month, move_second, \
 	move_year, to_last_day_of_month, to_previous_month, to_previous_week, to_yesterday, \
 	translate_date_format_to_memory, truncate_time, try_to_date, try_to_time, year_diff
-from .json_helper import serialize_to_json
+from .json_helper import serialize_to_json, deserialize_from_json
 from .logger import init_log
 from .numeric_helper import is_decimal, is_numeric_instance, try_to_decimal
 from .string_helper import is_blank, is_not_blank

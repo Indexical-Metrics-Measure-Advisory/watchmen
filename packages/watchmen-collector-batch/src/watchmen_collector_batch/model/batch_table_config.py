@@ -5,8 +5,8 @@ from watchmen_utilities import ArrayHelper, ExtendedBaseModel
 
 
 class FieldsMapping(ExtendedBaseModel):
-    sourceFieldName: Optional[str] = None
-    targetFieldName: Optional[str] = None
+    sourceField: Optional[str] = None
+    targetField: Optional[str] = None
 
 
 def construct_fields_mapping(fields_mapping: Union[FieldsMapping, Dict]) -> Optional[FieldsMapping]:
@@ -30,7 +30,9 @@ class BatchTableConfig(ExtendedBaseModel, TenantBasedTuple, OptimisticLock):
     configId: Optional[int] = None
     name: Optional[str] = None
     sourceTableName: Optional[str] = None
+    sourceDataSourceId: Optional[str] = None
     targetTableName: Optional[str] = None
+    targetDataSourceId: Optional[str] = None
     fieldsMapping: Optional[List[FieldsMapping]] = None
     primaryKey: Optional[List[str]] = None
     actionType: Optional[str] = None

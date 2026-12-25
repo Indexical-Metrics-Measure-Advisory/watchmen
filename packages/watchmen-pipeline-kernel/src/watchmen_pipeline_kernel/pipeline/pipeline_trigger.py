@@ -165,3 +165,40 @@ class PipelineTrigger:
 			asyncio.run(self.start(trigger))
 		except Exception as e:
 			logger.error(f'Background pipeline execution failed: {e}', exc_info=e)
+	
+	def start_single_pipeline(self, trigger: TopicTrigger, pipeline_id: Optional[PipelineId]) -> None:
+		"""
+		data of trigger must be prepared already
+		"""
+		schema = self.triggerTopicSchema
+		topic = schema.get_topic()
+		pipeline = get_pipeline_service(self.principalService).find_by_id(pipeline_id)
+		if pipeline is None:
+			raise PipelineKernelException(f'Given pipeline[id={pipeline_id}] not found.')
+		else:
+			pipelines = [pipeline]
+		pipelines = ArrayHelper(pipelines) \
+			.filter(lambda x: self.should_run(trigger.triggerType, x)).to_list()
+		if len(pipelines) == 0:
+			if is_not_blank(pipeline_id):
+				raise PipelineKernelException(
+					f'Given pipeline[id={pipeline_id}] does not match trigger type[{trigger.triggerType}].')
+			else:
+				logger.warning(f'No pipeline needs to be triggered by topic[id={topic.topicId}, name={topic.name}].')
+			return
+
+		def construct_queued_pipeline(a_pipeline: Pipeline) -> RuntimePipelineContext:
+			return RuntimePipelineContext(
+				pipeline=a_pipeline,
+				trigger_topic_schema=self.triggerTopicSchema,
+				previous_data=trigger.previous,
+				current_data=trigger.current,
+				principal_service=self.principalService,
+				trace_id=self.traceId,
+				data_id=trigger.internalDataId
+			)
+
+		PipelinesDispatcher(
+			contexts=ArrayHelper(pipelines).map(lambda x: construct_queued_pipeline(x)).to_list(),
+			storages=self.storages,
+		).start_single(self.handle_monitor_log)

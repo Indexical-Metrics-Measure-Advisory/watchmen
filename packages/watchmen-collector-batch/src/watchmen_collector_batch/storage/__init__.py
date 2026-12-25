@@ -1,2 +1,3 @@
-from .semantic_pipeline_service import get_collector_semantic_pipeline_service
-from .table_shard_service import get_data_shard_service
+from .batch_semantic_pipeline_service import get_collector_semantic_pipeline_service
+from .batch_data_shard_service import  get_batch_data_shard_service
+from .batch_table_config_service import get_collector_batch_table_config_service

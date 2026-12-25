@@ -18,7 +18,9 @@ class CollectorBatchTableConfigShaper(EntityShaper):
 			'config_id': config.configId,
 			'name': config.name,
 			'source_table_name': config.sourceTableName,
+			'source_datasource_id': config.sourceDataSourceId,
 			'target_table_name': config.targetTableName,
+			'target_datasource_id': config.targetDataSourceId,
 			'fields_mapping': ArrayHelper(config.fieldsMapping).map(lambda x: x.to_dict()).to_list(),
 			'primary_key': config.primaryKey,
 			'action_type': config.actionType,
@@ -32,7 +34,9 @@ class CollectorBatchTableConfigShaper(EntityShaper):
 			configId=row.get('config_id'),
 			name=row.get('name'),
 			sourceTableName=row.get('source_table_name'),
+			sourceDataSourceId=row.get('source_datasource_id'),
 			targetTableName=row.get('target_table_name'),
+			targetDataSourceId=row.get('target_datasource_id'),
 			fieldsMapping=row.get('fields_mapping'),
 			primaryKey=row.get('primary_key'),
 			actionType=row.get('action_type'),
@@ -98,6 +102,23 @@ class CollectorBatchTableConfigService(TupleService):
 			return self.find_by_id(config_id)
 		finally:
 			self.close_transaction()
+			
+	def find_batch_table_config_by_name(self, name: str, tenant_id: str) -> Optional[BatchTableConfig]:
+		try:
+			self.storage.connect()
+			# noinspection PyTypeChecker
+			return self.storage.find_one(
+				self.get_entity_finder(
+					criteria=[
+						EntityCriteriaExpression(left=ColumnNameLiteral(columnName='name'),
+						                         right=name),
+						EntityCriteriaExpression(left=ColumnNameLiteral(columnName='tenant_id'),
+						                         right=tenant_id)
+					]
+				)
+			)
+		finally:
+			self.storage.close()
 
 	def find_batch_table_config_by_names(self,
 	                                     name: str,
@@ -154,7 +175,6 @@ class CollectorBatchTableConfigService(TupleService):
 			
 
 def get_collector_batch_table_config_service(storage: TransactionalStorageSPI,
-                                       snowflake_generator: SnowflakeGenerator,
-                                       principal_service: PrincipalService
-                                       ) -> CollectorBatchTableConfigService:
+                                             snowflake_generator: SnowflakeGenerator,
+                                             principal_service: PrincipalService) -> CollectorBatchTableConfigService:
 	return CollectorBatchTableConfigService(storage, snowflake_generator, principal_service)
