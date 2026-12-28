@@ -4,6 +4,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends
 
 from watchmen_auth import PrincipalService
+from watchmen_collector_batch.common import ask_batch_collector_loading_shard_step_rows, ask_batch_collector_pipeline_shard_step_rows
 from watchmen_collector_batch.database import ask_batch_storage
 from watchmen_collector_batch.service import BatchShardGenerator
 from watchmen_collector_batch.storage.batch_table_config_service import get_collector_batch_table_config_service
@@ -38,7 +39,7 @@ async def create_collector_batch_table_config(
         batch_table_config.sourceTableName,
         schema,
         batch_table_config.primaryKey,
-        10,
+        ask_batch_collector_loading_shard_step_rows(),
         batch_storage,
         1
     )
@@ -61,7 +62,7 @@ async def create_collector_batch_table_config(
         "topic_"+topic.name,
         schema,
         ["id_"],
-        10,
+        ask_batch_collector_pipeline_shard_step_rows(),
         batch_storage,
         2
     )
