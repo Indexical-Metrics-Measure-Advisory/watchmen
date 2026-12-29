@@ -23,7 +23,7 @@ RUN        apt-get update && apt-get install -y wget unzip build-essential libai
 
 
 RUN groupadd -r appgroup \
-    && useradd -r -g appgroup appuser \
+    && useradd -r -g appgroup appuser
 
 WORKDIR /app
 ADD . .
