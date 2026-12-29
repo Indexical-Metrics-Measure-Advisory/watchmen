@@ -1,3 +1,4 @@
+import os
 from enum import Enum
 from logging import DEBUG, ERROR, FATAL, Formatter, getLogger, handlers, INFO, NOTSET, StreamHandler, WARNING
 from sys import stdout
@@ -60,6 +61,8 @@ def init_log():
 
 	# Add file rotating handler
 	if settings.LOGGER_TO_FILE:
+		log_dir = os.path.dirname(settings.LOGGER_FILE)
+		os.makedirs(log_dir, exist_ok=True)
 		file_log_handler = handlers.RotatingFileHandler(
 			filename=settings.LOGGER_FILE,
 			maxBytes=settings.LOGGER_FILE_SIZE,
