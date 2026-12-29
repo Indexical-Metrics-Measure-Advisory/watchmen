@@ -58,6 +58,8 @@ table_kafka_collector_configs = Table(
     create_str('group_id', 100, False), create_bool('enable_auto_commit', False),
     create_str('auto_offset_reset', 20, False), create_str('topic_pattern', 500),
     create_int('session_timeout_ms', False), create_int('max_poll_interval_ms', False),
+    create_str('security_protocol', 100), create_str('sasl_mechanism', 100),
+    create_str('sasl_username', 100), create_str('sasl_password', 100),
     create_tenant_id(), *create_tuple_audit_columns(), create_optimistic_lock()
 )
 table_ai_models = Table(

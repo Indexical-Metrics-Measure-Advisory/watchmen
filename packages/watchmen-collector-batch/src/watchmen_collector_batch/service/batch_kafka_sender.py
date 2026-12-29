@@ -55,6 +55,15 @@ class BatchKafkaSender:
             "linger.ms": 0,
             "socket.timeout.ms": 10000
         }
+        
+        # Append SASL config only when present
+        if self.config.securityProtocol and self.config.saslMechanism:
+            producer_conf["security.protocol"] = self.config.securityProtocol
+            producer_conf["sasl.mechanism"] = self.config.saslMechanism
+            if self.config.saslUsername is not None and self.config.saslPassword is not None:
+                producer_conf["sasl.username"] = self.config.saslUsername
+                producer_conf["sasl.password"] = self.config.saslPassword
+                
         self.producer = Producer(producer_conf)
         self._closed = False
         

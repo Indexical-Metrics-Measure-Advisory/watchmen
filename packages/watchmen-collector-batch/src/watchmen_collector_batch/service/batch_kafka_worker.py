@@ -37,7 +37,7 @@ class BatchKafkaWorker:
             logger.exception("commit failed during revoke")
     
     def build_consumer_config(self) -> dict:
-        return {
+        conf = {
             "bootstrap.servers": self.cfg.bootstrapServers,
             "group.id": self.cfg.groupId,
             "enable.auto.commit": self.cfg.enableAutoCommit,
@@ -45,6 +45,15 @@ class BatchKafkaWorker:
             "session.timeout.ms": self.cfg.sessionTimeoutMs,
             "max.poll.interval.ms": self.cfg.maxPollIntervalMs,
         }
+        
+        if self.cfg.securityProtocol and self.cfg.saslMechanism:
+            conf["security.protocol"] = self.cfg.securityProtocol
+            conf["sasl.mechanism"] = self.cfg.saslMechanism
+            if self.cfg.saslUsername is not None and self.cfg.saslPassword is not None:
+                conf["sasl.username"] = self.cfg.saslUsername
+                conf["sasl.password"] = self.cfg.saslPassword
+        
+        return conf
     
     def build_dlq_producer_config(self) -> dict:
         return {

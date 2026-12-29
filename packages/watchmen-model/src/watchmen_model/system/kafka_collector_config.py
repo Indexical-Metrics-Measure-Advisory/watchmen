@@ -24,3 +24,9 @@ class KafkaCollectorConfig(ExtendedBaseModel, TenantBasedTuple, OptimisticLock):
 	topicPattern: Optional[str] = None
 	sessionTimeoutMs: int = 30000
 	maxPollIntervalMs: int = 300000
+	
+	securityProtocol: Optional[str] = None
+	saslMechanism: Optional[str] = None
+	saslUsername: Optional[str] = None
+	saslPassword: Optional[str] = None
+	

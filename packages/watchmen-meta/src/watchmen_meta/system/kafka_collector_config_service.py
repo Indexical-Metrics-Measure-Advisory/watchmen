@@ -20,7 +20,12 @@ class KafkaCollectorConfigShaper(EntityShaper):
 			'auto_offset_reset': config.autoOffsetReset,
 			'topic_pattern': config.topicPattern,
 			'session_timeout_ms': config.sessionTimeoutMs,
-			'max_poll_interval_ms': config.maxPollIntervalMs
+			'max_poll_interval_ms': config.maxPollIntervalMs,
+			'security_protocol': config.securityProtocol,
+			'sasl_mechanism': config.saslMechanism,
+			'sasl_username': config.saslUsername,
+			'sasl_password': config.saslPassword
+			
 		})
 
 	def deserialize(self, row: EntityRow) -> KafkaCollectorConfig:
@@ -36,7 +41,11 @@ class KafkaCollectorConfigShaper(EntityShaper):
 			autoOffsetReset=row.get('auto_offset_reset'),
 			topicPattern=row.get('topic_pattern'),
 			sessionTimeoutMs=row.get('session_timeout_ms'),
-			maxPollIntervalMs=row.get('max_poll_interval_ms')
+			maxPollIntervalMs=row.get('max_poll_interval_ms'),
+			securityProtocol=row.get('security_protocol'),
+			saslMechanism=row.get('sasl_mechanism'),
+			saslUsername=row.get('sasl_username'),
+			saslPassword=row.get('sasl_password')
 		))
 
 
