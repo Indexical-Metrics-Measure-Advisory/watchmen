@@ -63,7 +63,7 @@ class BatchChunkConsumer:
         
         if shard_type == 2:
             pipeline_id = raw_payload["pipeline_id"]
-            run(self.pipeline_executing(tenant_id, config_id, pipeline_id, keys))
+            self.pipeline_executing(tenant_id, config_id, pipeline_id, keys)
     
     def batch_loading(self, tenant_id: str, config_id: int, keys: List):
         principal_service = fake_tenant_admin(tenant_id)
@@ -91,7 +91,7 @@ class BatchChunkConsumer:
                                                  500,
                                                  target_schema)
     
-    async def pipeline_executing(self, tenant_id: str, topic_id: str, pipeline_id: str, keys: List):
+    def pipeline_executing(self, tenant_id: str, topic_id: str, pipeline_id: str, keys: List):
         principal_service = fake_tenant_admin(tenant_id)
         topic = TopicService(principal_service).find_by_id(topic_id)
         datasource = DataSourceService(principal_service).find_by_id(topic.dataSourceId)
@@ -103,7 +103,7 @@ class BatchChunkConsumer:
                                                      [],
                                                      schema)
         for record in records:
-            await run_pipeline(topic.name, record, tenant_id, pipeline_id, str(self.snowflake_generator.next_id()))
+            run_pipeline(topic.name, record, tenant_id, pipeline_id, str(self.snowflake_generator.next_id()))
             
         
     

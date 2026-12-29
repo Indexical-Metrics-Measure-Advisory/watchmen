@@ -166,17 +166,36 @@ class PipelineTrigger:
 		except Exception as e:
 			logger.error(f'Background pipeline execution failed: {e}', exc_info=e)
 	
-	def start_single_pipeline(self, trigger: TopicTrigger, pipeline_id: Optional[PipelineId]) -> None:
+	
+	def run(self):
+		self.prepare_trigger_data()
+		result = self.save_trigger_data()
+		self.activate(result)
+		return result.internalDataId
+	
+	
+	def activate(self, trigger: TopicTrigger, pipeline_id: Optional[PipelineId] = None) -> None:
 		"""
 		data of trigger must be prepared already
 		"""
 		schema = self.triggerTopicSchema
 		topic = schema.get_topic()
-		pipeline = get_pipeline_service(self.principalService).find_by_id(pipeline_id)
-		if pipeline is None:
-			raise PipelineKernelException(f'Given pipeline[id={pipeline_id}] not found.')
+		if is_not_blank(pipeline_id):
+			pipeline = get_pipeline_service(self.principalService).find_by_id(pipeline_id)
+			if pipeline is None:
+				raise PipelineKernelException(f'Given pipeline[id={pipeline_id}] not found.')
+			else:
+				pipelines = [pipeline]
 		else:
-			pipelines = [pipeline]
+			pipelines = get_pipeline_service(self.principalService).find_by_topic_id(topic.topicId)
+		if len(pipelines) == 0:
+			if is_not_blank(pipeline_id):
+				raise PipelineKernelException(f'Given pipeline[id={pipeline_id}] not found.')
+			else:
+				logger.warning(
+					f'No pipeline needs to be triggered by topic[id={topic.topicId}, name={topic.name}].')
+			return
+		
 		pipelines = ArrayHelper(pipelines) \
 			.filter(lambda x: self.should_run(trigger.triggerType, x)).to_list()
 		if len(pipelines) == 0:
@@ -184,9 +203,10 @@ class PipelineTrigger:
 				raise PipelineKernelException(
 					f'Given pipeline[id={pipeline_id}] does not match trigger type[{trigger.triggerType}].')
 			else:
-				logger.warning(f'No pipeline needs to be triggered by topic[id={topic.topicId}, name={topic.name}].')
+				logger.warning(
+					f'No pipeline needs to be triggered by topic[id={topic.topicId}, name={topic.name}].')
 			return
-
+		
 		def construct_queued_pipeline(a_pipeline: Pipeline) -> RuntimePipelineContext:
 			return RuntimePipelineContext(
 				pipeline=a_pipeline,
@@ -197,8 +217,8 @@ class PipelineTrigger:
 				trace_id=self.traceId,
 				data_id=trigger.internalDataId
 			)
-
+		
 		PipelinesDispatcher(
 			contexts=ArrayHelper(pipelines).map(lambda x: construct_queued_pipeline(x)).to_list(),
 			storages=self.storages,
-		).start_single(self.handle_monitor_log)
+		).start(self.handle_monitor_log)

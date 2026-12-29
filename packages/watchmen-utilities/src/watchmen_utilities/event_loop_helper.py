@@ -25,6 +25,6 @@ def _safe_future_callback(fut: asyncio.Future):
     try:
         fut.result()
     except asyncio.CancelledError:
-        logger.debug("task cancelled")
+        logger.warning("task cancelled")
     except Exception:
         logger.exception("task failed")

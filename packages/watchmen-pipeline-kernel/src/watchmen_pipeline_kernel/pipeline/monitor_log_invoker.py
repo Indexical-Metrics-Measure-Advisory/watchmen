@@ -63,6 +63,6 @@ def create_monitor_log_pipeline_invoker(
 			if asynchronized:
 				asyncio.ensure_future(trigger.invoke())
 			else:
-				run(trigger.invoke())
+				trigger.run()
 
 	return handle_monitor_log

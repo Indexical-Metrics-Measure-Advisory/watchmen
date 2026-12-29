@@ -25,7 +25,7 @@ def ask_monitor_error(monitor_log) -> Optional[str]:
 	return None
 
 
-async def handle_trigger_data(trigger_data: PipelineTriggerData, topic_trigger: TopicTrigger,
+def handle_trigger_data(trigger_data: PipelineTriggerData, topic_trigger: TopicTrigger,
                               pipeline_id: Optional[PipelineId] = None, trace_id: Optional[str] = None) -> str:
 	# use super admin
 	principal_service = ask_super_admin()
@@ -46,7 +46,7 @@ async def handle_trigger_data(trigger_data: PipelineTriggerData, topic_trigger: 
 				monitor_errors.append(error)
 		monitor_log_invoker(monitor_log, asynchronized)
 
-	await PipelineTrigger(
+	PipelineTrigger(
 		trigger_topic_schema=schema,
 		trigger_type=trigger_data.triggerType,
 		trigger_data=trigger_data.data,
@@ -54,7 +54,7 @@ async def handle_trigger_data(trigger_data: PipelineTriggerData, topic_trigger: 
 		principal_service=principal_service,
 		asynchronized=False,
 		handle_monitor_log=capture_monitor_status
-	).start(topic_trigger, pipeline_id)
+	).activate(topic_trigger, pipeline_id)
 	if any(status == MonitorLogStatus.ERROR for status in monitor_statuses):
 		detail = '\n'.join(monitor_errors) if monitor_errors else 'Unknown pipeline error.'
 		raise PipelineKernelException(f'Pipeline failed, traceId={trace_id}.\n{detail}')
@@ -75,16 +75,16 @@ def save_topic_data(trigger_data: PipelineTriggerData) -> TopicTrigger:
 	return service.trigger_by_insert(data)
 
 
-async def pipeline_data(topic_code: str, data: Dict, tenant_id: str, trace_id: Optional[str] = None) -> str:
+def pipeline_data(topic_code: str, data: Dict, tenant_id: str, trace_id: Optional[str] = None) -> str:
 	trigger_data = PipelineTriggerData(code=topic_code, data=data, tenantId=tenant_id)
 	topic_trigger = save_topic_data(trigger_data)
-	return await trigger_pipeline(trigger_data, topic_trigger, trace_id)
+	return trigger_pipeline(trigger_data, topic_trigger, trace_id)
 	
 
 # noinspection PyMethodMayBeStatic
-async def trigger_pipeline(trigger_data: PipelineTriggerData, topic_trigger: TopicTrigger,
+def trigger_pipeline(trigger_data: PipelineTriggerData, topic_trigger: TopicTrigger,
                            trace_id: Optional[str] = None) -> str:
-	return await handle_trigger_data(trigger_data, topic_trigger, trace_id=trace_id)
+	return handle_trigger_data(trigger_data, topic_trigger, trace_id=trace_id)
 
 
 def build_topic_data(trigger_data: PipelineTriggerData) -> TopicTrigger:
@@ -105,11 +105,11 @@ def build_topic_data(trigger_data: PipelineTriggerData) -> TopicTrigger:
 	return topic_trigger
 
 
-async def run_pipeline(topic_code: str, data: Dict, tenant_id: str, pipeline_id: PipelineId,
+def run_pipeline(topic_code: str, data: Dict, tenant_id: str, pipeline_id: PipelineId,
                        trace_id: Optional[str] = None) -> str:
 	trigger_data = PipelineTriggerData(code=topic_code, data=data, tenantId=tenant_id)
 	topic_trigger = build_topic_data(trigger_data)
-	return await handle_trigger_data(trigger_data, topic_trigger, pipeline_id, trace_id)
+	return handle_trigger_data(trigger_data, topic_trigger, pipeline_id, trace_id)
 
 
 
