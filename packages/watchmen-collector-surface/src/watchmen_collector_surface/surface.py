@@ -1,6 +1,6 @@
 from .scheduler import ask_job_scheduler
 from .settings import ask_s3_collector_enabled, ask_query_based_change_data_capture_enabled, ask_task_listener_enabled, \
-	ask_collector_cache_heart_beat_enabled
+	ask_collector_cache_heart_beat_enabled, ask_batch_collector_on
 from .scheduler import JobScheduler
 
 
@@ -44,7 +44,8 @@ class CollectorSurface:
 		self.init_collector(job_scheduler)
 		self.init_s3_connector(job_scheduler)
 		self.init_cache_update(job_scheduler)
-		self.init_batch_collector(job_scheduler)
+		if ask_batch_collector_on():
+			self.init_batch_collector(job_scheduler)
 		job_scheduler.start()
 
 

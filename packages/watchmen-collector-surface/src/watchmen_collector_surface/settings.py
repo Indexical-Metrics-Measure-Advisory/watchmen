@@ -50,6 +50,9 @@ class CollectorSurfaceSettings(ExtendedBaseSettings):
 	EXTRACT_TABLE_RECORD_SHARD_SIZE: int = 10000
 	POST_OBJECT_ID_LIMIT_SIZE: int = 500
 	POST_SEQUENCE_JSON_LIMIT_SIZE: int = 1000
+	
+	BATCH_COLLECTOR_ON: bool = False
+	
 
 settings = CollectorSurfaceSettings()
 
@@ -127,3 +130,6 @@ def ask_post_object_id_limit_size() -> int:
 
 def ask_post_sequence_json_limit_size() -> int:
 	return settings.POST_SEQUENCE_JSON_LIMIT_SIZE
+
+def ask_batch_collector_on() -> bool:
+	return settings.BATCH_COLLECTOR_ON
