@@ -17,6 +17,8 @@ from watchmen_collector_surface.settings import ask_table_extract_wait
 from watchmen_data_kernel.meta import TopicService
 from watchmen_meta.common import ask_super_admin, ask_snowflake_generator, ask_meta_storage
 from .batch_kafka_config import get_collector_batch_kafka_config_service
+from .filter import parse_filter_defs
+
 
 logger = logging.getLogger('apscheduler')
 logger.setLevel(logging.ERROR)
@@ -41,6 +43,7 @@ class BatchChunkProducer:
                                                                self.principal_service)
         self.kafka_config_service = get_collector_batch_kafka_config_service(self.principal_service)
         kafka_config = self.kafka_config_service.find_config_by_name(COLLECTOR_BATCH_KAFKA_CONFIG_NAME)
+        
         self.kafka_sender = BatchKafkaSender(kafka_config, COLLECTOR_BATCH_KAFKA_CONFIG_TOPIC_NAME)
         self.kafka_sender.start()
         
@@ -88,6 +91,8 @@ class BatchChunkProducer:
         batch_storage = get_batch_storage_by_data_source_id(topic.dataSourceId, fake_tenant_admin(shard.tenantId))
         schema = get_schema_by_data_source_id(topic.dataSourceId, fake_tenant_admin(shard.tenantId))
         
+        filter_expr, filter_params = parse_filter_defs(shard.filterDefines or [])
+        
         try:
             while True:
                 key_batch, _next_cursor = batch_storage.fetch_keys_in_shard(
@@ -96,7 +101,9 @@ class BatchChunkProducer:
                     table_name=shard.tableName,
                     pk_columns=["id_"],
                     chunk_size=5,
-                    schema=schema
+                    schema=schema,
+                    filter_expr=filter_expr,
+                    filter_params=filter_params
                 )
                 if not key_batch:
                     logger.info("shard %d: all keys consumed, done", shard_id)

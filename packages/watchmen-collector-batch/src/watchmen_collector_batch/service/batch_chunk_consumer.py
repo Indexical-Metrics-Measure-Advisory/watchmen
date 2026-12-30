@@ -104,9 +104,6 @@ class BatchChunkConsumer:
                                                      schema)
         for record in records:
             run_pipeline(topic.name, record, tenant_id, pipeline_id, str(self.snowflake_generator.next_id()))
-            
-        
-    
     
     def start(self):
         self.worker = BatchKafkaWorker(cfg=self.kafka_config)

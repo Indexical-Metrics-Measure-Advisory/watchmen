@@ -607,7 +607,7 @@ table_collector_batch_data_shard = Table(
     create_str('name', 100, False),
     create_str('table_name', 100, False),
     create_int('status'),
-    create_json('result'),
+    create_json('result'), create_json('filter_defines'),
     create_int('type'),
     create_tuple_id_column('start_id', False), create_tuple_id_column('end_id', False),
     create_int('total_rows'),

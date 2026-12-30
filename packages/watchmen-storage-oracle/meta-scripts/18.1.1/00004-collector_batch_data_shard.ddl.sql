@@ -12,6 +12,7 @@ CREATE TABLE collector_batch_data_shard
     type                 NUMBER(1)      NOT NULL,
     status               NUMBER(1)      NOT NULL,
     result               CLOB,
+    filter_defines       CLOB,
     tenant_id            VARCHAR2(50)  NOT NULL,
     created_at           DATE    NOT NULL,
     created_by           VARCHAR2(50)  NOT NULL,

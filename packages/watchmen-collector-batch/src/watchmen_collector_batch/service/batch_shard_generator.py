@@ -2,10 +2,11 @@ from typing import Optional, List, Tuple, Dict
 
 from watchmen_auth import PrincipalService
 from watchmen_collector_batch.database.batch_storage_spi import BatchStorageSPI
-from watchmen_collector_batch.model import BatchDataShard
+from watchmen_collector_batch.model import BatchDataShard, FilterDef
 from watchmen_collector_batch.storage import get_batch_data_shard_service
-from watchmen_collector_kernel.service import ask_collector_storage
 from watchmen_storage import TransactionalStorageSPI, SnowflakeGenerator
+from .filter import parse_filter_defs
+
 
 
 class BatchShardGenerator:
@@ -27,7 +28,8 @@ class BatchShardGenerator:
         shard_step_rows: int,
         batch_storage: BatchStorageSPI,
         type: int,
-        force_restart: bool = False
+        force_restart: bool = False,
+        filter_defs: Optional[List[FilterDef]] = None
     ):
         
         self.meta_storage = storage
@@ -50,6 +52,8 @@ class BatchShardGenerator:
         self._current_start: Optional[Tuple] = None
         self.force_restart = force_restart
         
+        self.filter_defs = filter_defs
+        
     
     def _load_last_shard_cursor(self) -> Optional[Tuple]:
         """
@@ -65,6 +69,7 @@ class BatchShardGenerator:
     
     def generate_shard(self, result: Dict = None):
         self._current_start = self._load_last_shard_cursor()
+        filter_expr, filter_params = parse_filter_defs(self.filter_defs or [])
         while True:
             # fetch the next shard boundary
             end_cursor = self.batch_storage.get_shard_bound_cursor(
@@ -72,7 +77,9 @@ class BatchShardGenerator:
                 table_name=self.table_name,
                 pk_columns=self.pk_columns,
                 shard_step_rows=self.shard_step_rows,
-                schema=self.schema
+                schema=self.schema,
+                filter_expr=filter_expr,
+                filter_params=filter_params
             )
 
             if end_cursor is None:
@@ -91,7 +98,8 @@ class BatchShardGenerator:
                 type=self.type,
                 status=0,
                 result=result,
-                tenantId=self.principal_service.tenantId
+                tenantId=self.principal_service.tenantId,
+                filterDefines=self.filter_defs
             )
             
             self.data_shard_service.create_shard(shard)

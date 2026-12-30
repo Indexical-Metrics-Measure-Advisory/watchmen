@@ -3,3 +3,4 @@ from .batch_table_mapping import create_batch_table_config
 from .batch_shard_generator import BatchShardGenerator
 from .batch_chunk_producer import BatchChunkProducer
 from .batch_chunk_consumer import BatchChunkConsumer
+from .filter import parse_filter_defs

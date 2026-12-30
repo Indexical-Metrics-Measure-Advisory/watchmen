@@ -24,7 +24,8 @@ class BatchDataShardShaper(EntityShaper):
                                                       'chunk_progress': entity.chunkProgress,
                                                       'type': entity.type,
                                                       'status': entity.status,
-                                                      'result': entity.result
+                                                      'result': entity.result,
+                                                      'filter_defines': entity.filter_defines
                                                   })
     
     def deserialize(self, row: EntityRow) -> BatchDataShard:
@@ -41,7 +42,8 @@ class BatchDataShardShaper(EntityShaper):
                                                         chunkProgress=row.get('chunk_progress'),
                                                         type=row.get('type'),
                                                         status=row.get('status'),
-                                                        result=row.get('result')
+                                                        result=row.get('result'),
+                                                        filterDefines=row.get('filter_defines')
                                                     ))
 
 def safe_tuple(v):

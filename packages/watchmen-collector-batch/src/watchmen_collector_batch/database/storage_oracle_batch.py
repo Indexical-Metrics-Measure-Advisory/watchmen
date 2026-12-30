@@ -28,13 +28,18 @@ class StorageOracleBatch(BatchStorageSPI):
             table_name: str,
             pk_columns: List[str],
             shard_step_rows: int,
-            schema: str
+            schema: str,
+            filter_expr: Optional[str] = None,
+            filter_params: Optional[Dict[str, Any]] = None
     ) -> Optional[Tuple]:
         """
         Sample primary keys to get next shard split point for ONE single shard step.
         Shard range semantic: (prev_split, current_split].
+        Apply additional business filter if provided; shard split is computed within the filtered subset.
         :param cursor: previous split point tuple; None means start from first record.
-        :return: next split‑point tuple, return None if reach end of table.
+        :param filter_expr: extra filter condition (e.g. "status = :status AND create_time >= :start_t")
+        :param filter_params: named bind params for filter_expr
+        :return: next split‑point tuple, return None if reach end of filtered subset.
         """
         
         # validate input
@@ -48,12 +53,29 @@ class StorageOracleBatch(BatchStorageSPI):
         # build table identifier
         table_ident = f"{schema}.{table_name}" if schema else table_name
         
-        where_inner, bind_params = build_composite_pk_lex_where(pk_columns, cursor)
+        pk_where, pk_bind = build_composite_pk_lex_where(pk_columns, cursor)
+        
+        where_parts = []
+        bind_params = {}
+        
+        if filter_expr:
+            where_parts.append(filter_expr)
+            if filter_params:
+                bind_params.update(filter_params)
+        
+        if pk_where:
+            where_parts.append(pk_where)
+            bind_params.update(pk_bind)
+        
+        if where_parts:
+            where_clause = "WHERE " + " AND ".join(where_parts)
+        else:
+            where_clause = ""
         
         sql_text = f"""
                 SELECT {pk_col_str}
                 FROM {table_ident}
-                {where_inner}
+                {where_clause}
                 ORDER BY {order_by_str}
                 FETCH FIRST :step ROWS ONLY
             """.strip()
@@ -80,16 +102,21 @@ class StorageOracleBatch(BatchStorageSPI):
             table_name: str,
             pk_columns: List[str],
             chunk_size: int,
-            schema: str
+            schema: str,
+            filter_expr: Optional[str] = None,
+            filter_params: Optional[Dict[str, Any]] = None
     ) -> Tuple[List, Optional[Tuple]]:
         """
         Fetch a chunk of primary keys inside one shard: (start_cursor, end_cursor].
+        Additional business filter is applied together with pk range condition.
         Return: (key_list, next_cursor)
         next_cursor = None means we have reached end_cursor (shard exhausted).
 
         :param start_cursor: previous chunk boundary, None = start of shard
         :param end_cursor: fixed right boundary of this shard (exclusive upper bound)
         :param chunk_size: how many keys to fetch per call (e.g. 500)
+        :param filter_expr: extra filter condition fragment, no WHERE keyword
+        :param filter_params: bind parameters for filter_expr
         """
         if start_cursor is not None and len(start_cursor) != len(pk_columns):
             raise ValueError(f"start_cursor length mismatch, expect {len(pk_columns)}")
@@ -103,6 +130,12 @@ class StorageOracleBatch(BatchStorageSPI):
         cond_exprs = []
         bind_params = {}
         
+        # business filter
+        if filter_expr:
+            cond_exprs.append(filter_expr)
+            if filter_params:
+                bind_params.update(filter_params)
+                
         # lower bound: > start_cursor
         if start_cursor is not None:
             gt_expr, gt_bind = _build_composite_pk_lex_gt_expr(pk_columns, start_cursor)
@@ -322,7 +355,7 @@ def build_composite_pk_lex_where(pk_columns: List[str], cursor: Optional[Tuple])
         return "", {}
     
     expr, bind = _build_composite_pk_lex_gt_expr(pk_columns, cursor)
-    return f"WHERE {expr}", bind
+    return expr, bind
 
 
 def _build_composite_pk_lex_gt_expr(pk_columns: List[str], cursor: Tuple) -> Tuple[str, dict]:

@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Optional, Tuple, List, Dict, Sequence
+from typing import Optional, Tuple, List, Dict, Sequence, Any
 
 
 class BatchStorageSPI(ABC):
@@ -11,7 +11,9 @@ class BatchStorageSPI(ABC):
             table_name: str,
             pk_columns: List[str],
             shard_step_rows: int,
-            schema: str
+            schema: str,
+            filter_expr: Optional[str] = None,
+            filter_params: Optional[Dict[str, Any]] = None
     ) -> Optional[Tuple]:
         pass
 
@@ -23,7 +25,9 @@ class BatchStorageSPI(ABC):
             table_name: str,
             pk_columns: List[str],
             chunk_size: int,
-            schema: str
+            schema: str,
+            filter_expr: Optional[str] = None,
+            filter_params: Optional[Dict[str, Any]] = None
     ) -> Tuple[List, Optional[Tuple]]:
         pass
     
