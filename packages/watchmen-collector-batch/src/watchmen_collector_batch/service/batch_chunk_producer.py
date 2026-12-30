@@ -162,6 +162,8 @@ class BatchChunkProducer:
         batch_storage = get_batch_storage_by_data_source_id(batch_table_config.sourceDataSourceId, fake_tenant_admin(shard.tenantId))
         schema = get_schema_by_data_source_id(batch_table_config.sourceDataSourceId, fake_tenant_admin(shard.tenantId))
         
+        filter_expr, filter_params = parse_filter_defs(shard.filterDefines or [])
+        
         try:
             while True:
                 key_batch, _next_cursor = batch_storage.fetch_keys_in_shard(
@@ -170,7 +172,9 @@ class BatchChunkProducer:
                     table_name=shard.tableName,
                     pk_columns=batch_table_config.primaryKey,
                     chunk_size=5,
-                    schema=schema
+                    schema=schema,
+                    filter_expr=filter_expr,
+                    filter_params=filter_params
                 )
                 if not key_batch:
                     logger.info("shard %d: all keys consumed, done", shard_id)

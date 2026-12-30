@@ -7,7 +7,7 @@ from watchmen_meta.common.storage_service import StorableId
 from watchmen_model.common import Storable
 from watchmen_storage import EntityName, EntityRow, EntityShaper, TransactionalStorageSPI, SnowflakeGenerator, \
     EntityLimitedFinder, EntityCriteriaExpression, ColumnNameLiteral, EntitySortColumn, EntitySortMethod
-from watchmen_utilities import serialize_to_json, deserialize_from_json
+from watchmen_utilities import serialize_to_json, deserialize_from_json, ArrayHelper
 
 
 class BatchDataShardShaper(EntityShaper):
@@ -25,7 +25,7 @@ class BatchDataShardShaper(EntityShaper):
                                                       'type': entity.type,
                                                       'status': entity.status,
                                                       'result': entity.result,
-                                                      'filter_defines': entity.filter_defines
+                                                      'filter_defines': ArrayHelper(entity.filterDefines).map(lambda x: x.to_dict()).to_list(),
                                                   })
     
     def deserialize(self, row: EntityRow) -> BatchDataShard:

@@ -1,5 +1,5 @@
 from logging import getLogger
-from typing import Optional, List
+from typing import Optional, List, Union, Dict
 
 from fastapi import APIRouter, Depends
 
@@ -15,16 +15,39 @@ from watchmen_meta.common import ask_meta_storage, ask_snowflake_generator
 from watchmen_model.admin import UserRole
 from watchmen_rest import get_console_principal
 from watchmen_storage import DataSourceHelper
-from watchmen_utilities import ExtendedBaseModel
+from watchmen_utilities import ExtendedBaseModel, ArrayHelper
 
 router = APIRouter()
 
 logger = getLogger(__name__)
 
 
+
+def construct_filter_define(filter_define: Optional[Union[FilterDef, Dict]]) -> Optional[FilterDef]:
+    if filter_define is None:
+        return None
+    elif isinstance(filter_define, FilterDef):
+        return filter_define
+    else:
+        return FilterDef(**filter_define)
+
+
+def construct_filter_defines(filter_defines: Optional[List[Union[FilterDef, Dict]]]) -> Optional[List[FilterDef]]:
+    if filter_defines is None:
+        return None
+    else:
+        return ArrayHelper(filter_defines).map(lambda x: construct_filter_define(x)).to_list()
+
+
 class CreateBatchShardRequest(ExtendedBaseModel):
     name: str
     filterDefines: Optional[List[FilterDef]] = None
+    
+    def __setattr__(self, name, value):
+        if name == 'filterDefines':
+            super().__setattr__(name, construct_filter_defines(value))
+        else:
+            super().__setattr__(name, value)
     
     
 @router.post('/collector/batch/table/data/shard', tags=[UserRole.CONSOLE, UserRole.ADMIN], response_model=None)
