@@ -12,6 +12,7 @@ CREATE TABLE collector_batch_data_shard
     type                 SMALLINT     NOT NULL,
     status               SMALLINT     NOT NULL,
     result               JSON,
+    filter_defines       JSON,
     tenant_id            VARCHAR(50)  NOT NULL,
     created_at           TIMESTAMP    NOT NULL,
     created_by           VARCHAR(50)  NOT NULL,

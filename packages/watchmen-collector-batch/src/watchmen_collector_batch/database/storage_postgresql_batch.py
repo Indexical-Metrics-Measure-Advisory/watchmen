@@ -1,11 +1,10 @@
 import logging
-from typing import Dict, Sequence, List, Optional, Tuple, Iterator, Any
+from typing import Dict, Sequence, List, Optional, Tuple, Any
+
 from sqlalchemy import Engine, text
 
-from watchmen_model.system import DataSource
-from watchmen_storage import DataSourceHelper
 from .batch_storage_spi import BatchStorageSPI
-
+from .where import build_composite_pk_lex_where, _build_composite_pk_lex_gt_expr, _build_composite_pk_lex_le_expr
 
 logger = logging.getLogger(__name__)
 
@@ -22,46 +21,59 @@ class StoragePostgreSQLBatch(BatchStorageSPI):
             table_name: str,
             pk_columns: List[str],
             shard_step_rows: int,
-            schema: str
+            schema: str,
+            filter_expr: Optional[str] = None,
+            filter_params: Optional[Dict[str, Any]] = None
     ) -> Optional[Tuple]:
         """
         Get the maximum pk tuple within the next up to shard_step_rows rows.
         Used for shard planner only, not returning full rows.
+        Shard range semantic: (prev_split, current_split].
+        Apply additional business filter if provided; shard split is computed within the filtered subset.
 
-        Returns:
-            - Tuple: the end cursor of this shard segment
-            - None: no more data after given cursor
+        :param cursor: previous split point tuple; None means start from first record.
+        :param filter_expr: extra filter condition fragment, no WHERE keyword
+        :param filter_params: named bind params for filter_expr
+        :return: next split‑point tuple, return None if reach end of filtered subset.
         """
         pk_columns = list(pk_columns)
         pk_len = len(pk_columns)
         _pk_col_str = ", ".join(pk_columns)
         
-        if schema is None:
-            _table_name = table_name
-        else:
-            _table_name = f"{schema}.{table_name}"
+        self._validate_cursor(cursor, pk_columns)
         
-        bind_params: dict = {"step": shard_step_rows}
-        where_clause = ""
+        _table_name = f"{schema}.{table_name}" if schema else table_name
         
         if cursor is not None:
-            self._validate_cursor(cursor, pk_columns)
-            col_tuple = f"({_pk_col_str})"
-            val_tuple = ", ".join(f":v{i}" for i in range(pk_len))
-            where_clause = f"WHERE {col_tuple} > ({val_tuple})"
-            for idx, val in enumerate(cursor):
-                bind_params[f"v{idx}"] = val
+            pk_where, pk_bind = build_composite_pk_lex_where(pk_columns, cursor)
+        else:
+            pk_where, pk_bind = "", {}
+        
+        where_parts = []
+        bind_params: Dict[str, Any] = {}
+        
+        if filter_expr:
+            where_parts.append(filter_expr)
+            if filter_params:
+                bind_params.update(filter_params)
+        
+        if pk_where:
+            where_parts.append(pk_where)
+            bind_params.update(pk_bind)
+        
+        where_clause = "WHERE " + " AND ".join(where_parts) if where_parts else ""
+        bind_params["step"] = shard_step_rows
         
         sql = f"""
-    SELECT MAX(({_pk_col_str}))
-    FROM (
-        SELECT {_pk_col_str}
-        FROM {_table_name}
-        {where_clause}
-        ORDER BY {_pk_col_str} ASC
-        LIMIT :step
-    ) AS sub
-    """
+        SELECT MAX(({_pk_col_str}))
+        FROM (
+            SELECT {_pk_col_str}
+            FROM {_table_name}
+            {where_clause}
+            ORDER BY {_pk_col_str} ASC
+            LIMIT :step
+        ) AS sub
+        """.strip()
         
         with self.engine.connect() as conn:
             result = conn.execute(text(sql), bind_params)
@@ -76,10 +88,9 @@ class StoragePostgreSQLBatch(BatchStorageSPI):
     
     def _validate_cursor(self, cursor: Tuple, pk_columns: List[str]) -> None:
         """Ensure cursor matches pk_columns in length and type."""
-        if len(cursor) != len(pk_columns):
+        if cursor is not None and len(cursor) != len(pk_columns):
             raise ValueError(
-                f"Cursor length ({len(cursor)}) != pk_columns length "
-                f"({len(pk_columns)}): {pk_columns}"
+                f"Cursor length ({len(cursor)}) != pk_columns length ({len(pk_columns)}): {pk_columns}"
             )
         
     def fetch_keys_in_shard(
@@ -89,16 +100,21 @@ class StoragePostgreSQLBatch(BatchStorageSPI):
             table_name: str,
             pk_columns: List[str],
             chunk_size: int,
-            schema: str
+            schema: str,
+            filter_expr: Optional[str] = None,
+            filter_params: Optional[Dict[str, Any]] = None
     ) -> Tuple[List[Tuple], Optional[Tuple]]:
         """
         Fetch a chunk of primary keys inside one shard: (start_cursor, end_cursor].
+        Additional business filter is applied together with pk range condition.
         Return: (key_list, next_cursor)
         next_cursor = None means we have reached end_cursor (shard exhausted).
 
         :param start_cursor: previous chunk boundary, None = start of shard
         :param end_cursor: fixed right boundary of this shard, inclusive
         :param chunk_size: how many keys to fetch per call (e.g. 500)
+        :param filter_expr: extra filter condition fragment, no WHERE keyword
+        :param filter_params: bind parameters for filter_expr
         """
         if start_cursor is not None and len(start_cursor) != len(pk_columns):
             raise ValueError(
@@ -113,21 +129,27 @@ class StoragePostgreSQLBatch(BatchStorageSPI):
         order_by_str = ", ".join(pk_columns)
         table_ident = f"{schema}.{table_name}" if schema else table_name
         
-        cond_parts = []
+        cond_exprs = []
         bind_params: Dict[str, object] = {}
         
+        # business filter
+        if filter_expr:
+            cond_exprs.append(filter_expr)
+            if filter_params:
+                bind_params.update(filter_params)
+        
+        # lower bound: > start_cursor
         if start_cursor is not None:
-            param_names = [f":s{i}" for i in range(len(pk_columns))]
-            cond_parts.append(f"({pk_col_str}) > ({','.join(param_names)})")
-            for idx, val in enumerate(start_cursor):
-                bind_params[f"s{idx}"] = val
+            gt_expr, gt_bind = _build_composite_pk_lex_gt_expr(pk_columns, start_cursor)
+            cond_exprs.append(gt_expr)
+            bind_params.update(gt_bind)
+            
+        # upper bound: <= end_cursor
+        le_expr, le_bind = _build_composite_pk_lex_le_expr(pk_columns, end_cursor)
+        cond_exprs.append(le_expr)
+        bind_params.update(le_bind)
         
-        param_names_end = [f":e{i}" for i in range(len(pk_columns))]
-        cond_parts.append(f"({pk_col_str}) <= ({','.join(param_names_end)})")
-        for idx, val in enumerate(end_cursor):
-            bind_params[f"e{idx}"] = val
-        
-        where_clause = "WHERE " + " AND ".join(cond_parts)
+        where_clause = "WHERE " + " AND ".join(cond_exprs)
         bind_params["chunk_size"] = chunk_size
         
         sql_text = f"""
