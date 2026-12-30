@@ -83,6 +83,13 @@ class CreateTopicShardRequest(ExtendedBaseModel):
     topicId: str
     pipelineId: Optional[str] = None
     filterDefines: Optional[List[FilterDef]] = None
+    
+    def __setattr__(self, name, value):
+        if name == 'filterDefines':
+            super().__setattr__(name, construct_filter_defines(value))
+        else:
+            super().__setattr__(name, value)
+            
 
 @router.post('/collector/batch/topic/data/shard', tags=[UserRole.CONSOLE, UserRole.ADMIN], response_model=None)
 async def create_collector_batch_table_config(
