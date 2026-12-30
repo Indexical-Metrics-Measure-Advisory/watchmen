@@ -1,8 +1,5 @@
 FROM python:3.12.16-slim-trixie
 
-ENV PYTHONUNBUFFERED=1
-ENV PYTHONDONTWRITEBYTECODE=1
-
 WORKDIR    /opt/mssql
 RUN        apt-get update && apt-get install -y curl && apt-get install -y gnupg gcc g++ \
            && curl https://packages.microsoft.com/keys/microsoft-2025.asc | gpg --dearmor -o /usr/share/keyrings/microsoft-prod.gpg \
@@ -22,16 +19,10 @@ RUN        apt-get update && apt-get install -y wget unzip build-essential libai
             && ldconfig
 
 
-RUN groupadd -r appgroup \
-    && useradd -r -g appgroup appuser
-
 WORKDIR /app
 ADD . .
 RUN pip install poetry && poetry config virtualenvs.create false && poetry install --without dev -vv -E mongodb -E mysql -E mssql -E oracle -E postgresql -E rabbit -E s3 -E adls
 
-RUN chown -R appuser:appgroup /app
-
-USER appuser
 
 EXPOSE 8000
 CMD ["uvicorn","watchmen_rest_doll.main:app","--host", "0.0.0.0", "--port", "8000"]
