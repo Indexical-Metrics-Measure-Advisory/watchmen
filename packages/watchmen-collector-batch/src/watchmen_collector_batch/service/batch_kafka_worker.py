@@ -56,7 +56,7 @@ class BatchKafkaWorker:
         return conf
     
     def build_dlq_producer_config(self) -> dict:
-        return {
+        conf = {
             "bootstrap.servers": self.cfg.bootstrapServers,
             "acks": "all",
             "enable.idempotence": True,
@@ -64,6 +64,13 @@ class BatchKafkaWorker:
             "delivery.timeout.ms": 120000,
             "linger.ms": 10,
         }
+        if self.cfg.securityProtocol and self.cfg.saslMechanism:
+            conf["security.protocol"] = self.cfg.securityProtocol
+            conf["sasl.mechanism"] = self.cfg.saslMechanism
+            if self.cfg.saslUsername is not None and self.cfg.saslPassword is not None:
+                conf["sasl.username"] = self.cfg.saslUsername
+                conf["sasl.password"] = self.cfg.saslPassword
+        return conf
     
     def dlq_delivery_report(self, err, msg):
         meta = {
