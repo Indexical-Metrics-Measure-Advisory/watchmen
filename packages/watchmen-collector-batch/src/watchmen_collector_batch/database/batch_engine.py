@@ -72,6 +72,39 @@ class EngineCache:
                 data_source_params=ds.data_source_params,
                 params=OracleDataSourceParams(echo=False, poolRecycle=3600)
             )
+        if ds.dataSourceType == DataSourceType.POSTGRESQL:
+            from watchmen_storage_postgresql import PostgreSQLDataSourceHelper, PostgreSQLDataSourceParams
+            return PostgreSQLDataSourceHelper.acquire_engine_by_params(
+                username=ds.username,
+                password=ds.password,
+                host=ds.host,
+                port=ds.port,
+                name=ds.name,
+                data_source_params=ds.data_source_params,
+                params=PostgreSQLDataSourceParams(echo=False, poolRecycle=3600)
+            )
+        if ds.dataSourceType == DataSourceType.MYSQL:
+            from watchmen_storage_mysql import MySQLDataSourceHelper, MySQLDataSourceParams
+            return MySQLDataSourceHelper.acquire_engine_by_params(
+                username=ds.username,
+                password=ds.password,
+                host=ds.host,
+                port=ds.port,
+                name=ds.name,
+                data_source_params=ds.data_source_params,
+                params=MySQLDataSourceParams(echo=False, poolRecycle=3600)
+            )
+        if ds.dataSourceType == DataSourceType.MSSQL:
+            from watchmen_storage_mssql import MSSQLDataSourceHelper, MSSQLDataSourceParams
+            return MSSQLDataSourceHelper.acquire_engine_by_params(
+                username=ds.username,
+                password=ds.password,
+                host=ds.host,
+                port=ds.port,
+                name=ds.name,
+                data_source_params=ds.data_source_params,
+                params=MSSQLDataSourceParams(echo=False, poolRecycle=3600)
+            )
         raise ValueError(f'engine type[{ds.dataSourceType}] is not supported yet.')
     
 
